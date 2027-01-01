@@ -27,7 +27,7 @@ líneas con etiquetas en español y Clawd animado a la izquierda.
 | `./respaldar.sh` | Guarda el estado actual: lo instalado, los valores de `statusLine`, el historial y la copia de Windows. |
 
 Además hay un **vigilante** (`vigilar.sh`) que Claude Code ejecuta solo al abrir o reanudar una
-sesión. Tarda unos milisegundos, no dice nada si todo está bien y:
+sesión. Tarda unas centésimas de segundo, no dice nada si todo está bien y:
 
 - restaura el script si falta;
 - si el script instalado cambió y funciona, lo guarda aquí (la versión anterior queda en el
@@ -130,4 +130,6 @@ ruta en `.estado/copia-externa`; para no hacerla, define la variable
 - El vigilante se registra en `settings.json`: si ese archivo se borra o se daña entero, el
   vigilante tampoco se ejecuta. `./instalar.sh` lo repone todo.
 - De `settings.json` solo se guarda la clave `statusLine`; el resto del archivo no se copia.
+- El vigilante busca esta carpeta por su ruta. Si la mueves o le cambias el nombre, ejecuta
+  `./instalar.sh` desde su nuevo lugar para que vuelva a encontrarla.
 - La carpeta `.estado/` son apuntes de esta máquina y no va al historial.

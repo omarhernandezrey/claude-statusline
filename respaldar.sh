@@ -112,7 +112,12 @@ fi
 
 if [ ${#notas[@]} -gt 0 ]; then
     texto=$(printf '%s; ' "${notas[@]}")
-    anotar "${texto%; }"
-    if [ "$breve" = si ]; then printf '%s\n' "${texto%; }"; else printf 'Nota: %s\n' "${notas[@]}"; fi
+    # Lo que se le cuenta al vigilante lo apunta él en el registro
+    if [ "$breve" = si ] && [ "$solo_copia" = no ]; then
+        printf '%s\n' "${texto%; }"
+    else
+        anotar "${texto%; }"
+        [ "$breve" = si ] || printf 'Nota: %s\n' "${notas[@]}"
+    fi
 fi
 exit 0
