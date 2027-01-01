@@ -5,9 +5,9 @@
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." || exit 1
 salidas=${XDG_RUNTIME_DIR:-/tmp}/claude-statusline-pruebas/salidas
 mkdir -p "$salidas" || exit 1
-nombres=(lineas tabla clawd kit) procesos=() fallos=0
+nombres=(lineas tabla clawd kit portable) procesos=() fallos=0
 for nombre in "${nombres[@]}"; do
-    if [ "$nombre" = kit ]; then
+    if [ "$nombre" = kit ] || [ "$nombre" = portable ]; then
         python3 "pruebas/test_$nombre.py" > "$salidas/$nombre.txt" 2>&1 &
     else
         python3 "pruebas/test_$nombre.py" "$@" > "$salidas/$nombre.txt" 2>&1 &

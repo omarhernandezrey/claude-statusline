@@ -16,7 +16,8 @@ líneas con etiquetas en español y Clawd animado a la izquierda.
 | El script que ejecuta Claude Code | `~/.claude/statusline.sh` |
 | La clave que lo activa | `statusLine` en `~/.claude/settings.json` |
 | La versión guardada, su historial y las pruebas | esta carpeta (`~/personalProjects/claude-statusline`) |
-| Segunda copia, fuera de Ubuntu | `claude-statusline-respaldo` en tu carpeta de usuario de Windows |
+| Copia externa, en otro disco | En WSL, `claude-statusline-respaldo` en tu carpeta de usuario de Windows. En otros equipos, la ruta que elijas (ver «La copia externa»). |
+| Copia remota, fuera del equipo | El repositorio privado de esta carpeta (`git remote get-url origin`), si lo tiene |
 
 ## Los tres comandos
 
@@ -24,7 +25,9 @@ líneas con etiquetas en español y Clawd animado a la izquierda.
 |---|---|
 | `./verificar.sh` | Dice si todo está sano y respaldado. No cambia nada. |
 | `./instalar.sh` | Instala o restaura: copia el script, deja la clave `statusLine` y el vigilante en `settings.json` sin tocar ninguna otra clave, y al final verifica. |
-| `./respaldar.sh` | Guarda el estado actual: lo instalado, los valores de `statusLine`, el historial y la copia de Windows. |
+| `./respaldar.sh` | Guarda el estado actual: lo instalado, los valores de `statusLine`, el historial, la copia externa y la copia remota. |
+| `./actualizar.sh` | Trae la versión más nueva del repositorio remoto (la de otro equipo) y la instala, sin perder lo hecho aquí. |
+| `./portar.sh` | Prepara un archivo único para llevar todo esto a otro equipo, con su prompt para Claude Code. |
 
 Además hay un **vigilante** (`vigilar.sh`) que Claude Code ejecuta solo al abrir o reanudar una
 sesión. Tarda unas centésimas de segundo, no dice nada si todo está bien y:
@@ -34,7 +37,8 @@ sesión. Tarda unas centésimas de segundo, no dice nada si todo está bien y:
   historial); si no funciona, lo guarda aparte y conserva la última versión buena;
 - avisa una vez si `settings.json` pierde la clave `statusLine`, pasa a usar otro programa o
   cambia sus valores. Nunca modifica `settings.json` por su cuenta;
-- mantiene al día la copia de Windows.
+- mantiene al día la copia externa y la remota, en segundo plano; si no pudo, lo dice una vez
+  en la sesión siguiente.
 
 Se quita con `./instalar.sh --quitar-vigilante` y se ve en Claude Code con `/hooks`.
 
@@ -45,18 +49,19 @@ Se quita con `./instalar.sh --quitar-vigilante` y se ve en Claude Code con `/hoo
 | Se borró o se dañó `~/.claude/statusline.sh` | Nada: el vigilante lo restaura en la siguiente sesión. O ya mismo: `./instalar.sh` |
 | `settings.json` perdió la clave `statusLine` | `./instalar.sh` |
 | Se perdió toda la carpeta `~/.claude` | `./instalar.sh` |
-| Se perdió esta carpeta | Desde la copia de Windows: `bash /mnt/c/Users/<tu usuario>/claude-statusline-respaldo/instalar.sh` (la recupera con su historial y lo instala todo) |
-| Se perdió Ubuntu entero | En el Ubuntu nuevo, el mismo comando de la fila anterior |
+| Se perdió esta carpeta | Desde la copia externa: `bash <copia externa>/instalar.sh` (en WSL, `/mnt/c/Users/<tu usuario>/claude-statusline-respaldo`). La recupera con su historial y lo instala todo. |
+| Se perdió el sistema entero | En el sistema nuevo, el mismo comando de la fila anterior |
+| Se perdió el equipo | Desde el repositorio remoto: `git clone <dirección> ~/personalProjects/claude-statusline` y, dentro, `./instalar.sh` |
 | Un cambio no te gustó | Ver «Volver a una versión anterior» |
 
-La copia de Windows no necesita nada instalado para restaurar el script: basta `bash`. Para
-recuperar también el historial hace falta `git`.
+La copia externa no necesita nada instalado para restaurar el script: bastan `bash` y
+`python3`. Para recuperar también el historial hace falta `git`.
 
 ## Cambiar el diseño
 
 1. Edita `statusline.sh` **en esta carpeta** (no el de `~/.claude`).
 2. `pruebas/ejecutar.sh` (todas las pruebas, algo más de un minuto).
-3. `./instalar.sh` (lo instala, lo registra en el historial y actualiza la copia de Windows).
+3. `./instalar.sh` (lo instala, lo registra en el historial y actualiza las copias).
 
 Si alguien edita directamente `~/.claude/statusline.sh`, no se pierde: el vigilante o
 `./respaldar.sh` traen ese cambio aquí, siempre que pase la prueba rápida.
@@ -110,6 +115,7 @@ instalar (una que no funcionaba, o una que chocaba con cambios de esta carpeta) 
 | `pruebas/test_tabla.py` | La tabla: columnas alineadas, barras iguales y uso del ancho, de 90 a 260 columnas. |
 | `pruebas/test_clawd.py` | La forma, los colores y todos los cuadros de Clawd. |
 | `pruebas/test_kit.py` | `instalar`, `respaldar`, `verificar` y el vigilante, en un entorno aislado que no toca la instalación real. |
+| `pruebas/test_portable.py` | `portar`, el instalador portátil, `actualizar` y la copia remota, con equipos y repositorio de mentira. |
 
 `pruebas/ejecutar.sh` las lanza todas a la vez. Trabajan en la carpeta temporal del usuario
 (`$XDG_RUNTIME_DIR/claude-statusline-pruebas`), que el sistema vacía al reiniciar.
@@ -119,14 +125,40 @@ revisar un cambio con los ojos (necesita el paquete Pillow de Python).
 
 ## La copia externa
 
-`./respaldar.sh` deja en la carpeta de Windows los archivos listos para usar y el historial
-completo en un solo archivo (`claude-statusline.bundle`). Para cambiar el lugar, escribe la
-ruta en `.estado/copia-externa`; para no hacerla, define la variable
-`STATUSLINE_COPIA_EXTERNA` vacía. No se usa OneDrive ni ningún servicio de red.
+`./respaldar.sh` deja en otra carpeta los archivos listos para usar y el historial completo
+en un solo archivo (`claude-statusline.bundle`). En WSL el lugar se elige solo: tu carpeta de
+usuario de Windows. En otros equipos no hay copia externa hasta que escribas una ruta en
+`.estado/copia-externa` (lo ideal es otro disco). Para no hacerla, define la variable
+`STATUSLINE_COPIA_EXTERNA` vacía.
+
+## La copia remota
+
+Si esta carpeta tiene un repositorio remoto (`origin`), `./respaldar.sh`, `./instalar.sh` y
+el vigilante suben ahí cada versión nueva, sin hacer preguntas y sin pisar nunca lo que haya
+en el remoto. Es la única copia que sobrevive a la pérdida del equipo.
+
+- Si otro equipo subió una versión, este lo dice y `./actualizar.sh` la trae y la instala.
+- Nada se descarga ni se instala solo: traer versiones es siempre una orden tuya.
+- Para dejar de subir: `git remote remove origin`, o define `STATUSLINE_SIN_REMOTO`.
+
+## Llevarlo a otro equipo
+
+`./portar.sh` crea en `portable/` (y en la copia externa) dos archivos:
+
+- `claude-statusline-portable.sh`: un instalador de un solo archivo, sin red, con esta
+  carpeta y todo su historial dentro. `bash claude-statusline-portable.sh` la recrea en el
+  otro equipo y lo instala todo; si allí ya existía, le suma la versión nueva.
+- `PROMPT.md`: las instrucciones para que Claude Code, en el otro equipo, lo instale, lo
+  adapte a ese equipo y lo verifique.
+
+El archivo lleva la versión del momento en que se creó: tras un cambio hay que volver a
+ejecutar `./portar.sh`. Si los dos equipos usan el mismo repositorio remoto no hace falta
+llevar archivos: basta `./actualizar.sh`.
 
 ## Límites
 
-- Las dos copias están en el mismo equipo. Si se pierde el disco entero, se pierden las dos.
+- La carpeta y la copia externa están en el mismo equipo. Sin copia remota, si se pierde el
+  disco entero se pierden las dos.
 - El vigilante se registra en `settings.json`: si ese archivo se borra o se daña entero, el
   vigilante tampoco se ejecuta. `./instalar.sh` lo repone todo.
 - De `settings.json` solo se guarda la clave `statusLine`; el resto del archivo no se copia.

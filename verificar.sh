@@ -70,6 +70,14 @@ if con_historial; then
     else
         ojo "la copia externa no está al día ($destino)  ->  ./respaldar.sh"
     fi
+    url=$(remoto)
+    if [ -n "$url" ]; then
+        if remoto_al_dia; then
+            bien "copia remota al día, según la última conexión ($(sin_clave "$url"))"
+        else
+            ojo "la copia remota no está al día ($(sin_clave "$url"))  ->  ./respaldar.sh"
+        fi
+    fi
 else
     ojo "esta es una copia suelta, sin historial: sirve para instalar; el vigilante y los respaldos funcionan desde la carpeta completa"
 fi

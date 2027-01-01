@@ -5,11 +5,12 @@
 #      funciona, o si aquí también hubo cambios, se guarda aparte sin pisar nada.
 #   2. Guarda los valores actuales de la clave statusLine de settings.json.
 #   3. Registra los cambios en el historial (git).
-#   4. Actualiza la copia externa (por defecto, en tu carpeta de usuario de Windows).
+#   4. Actualiza la copia externa (otro disco; en WSL, tu carpeta de usuario de Windows) y la
+#      copia remota (el repositorio privado de la carpeta, si tiene uno).
 #
 #   ./respaldar.sh                 uso normal
 #   ./respaldar.sh --breve         solo dice lo que hizo, en una línea (lo usa el vigilante)
-#   ./respaldar.sh --copia-aparte  hace la copia externa en segundo plano
+#   ./respaldar.sh --copia-aparte  hace las copias externa y remota en segundo plano
 set -uo pipefail
 KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 1
 . "$KIT/herramientas/comun.sh"
@@ -20,7 +21,7 @@ for opcion in "$@"; do
         --breve) breve=si ;;
         --copia-aparte) aparte=si ;;
         --solo-copia) solo_copia=si breve=si ;;
-        -h | --help) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "opción desconocida: $opcion (prueba --help)" >&2; exit 2 ;;
     esac
 done
@@ -94,20 +95,44 @@ $detalle}"
     fi
 fi
 
-# 4. Copia externa
+# 4. Copias fuera de esta carpeta: la externa (otro disco) y la remota (repositorio privado)
 destino=$(copia_externa)
-if [ -z "$destino" ]; then
-    decir "Copia externa: no hay dónde hacerla (ver LEEME.md)"
-elif ! con_historial; then
-    :
-elif espejo_al_dia "$destino"; then
-    decir "Copia externa: al día ($destino)"
-elif [ "$aparte" = si ]; then
-    setsid bash "$KIT/respaldar.sh" --solo-copia < /dev/null > /dev/null 2>&1 9>&- &
-elif espejo "$destino"; then
-    decir "Copia externa: actualizada ($destino)"
-else
-    nota "no pude actualizar la copia externa en $destino"
+url=$(remoto)
+falta_externa=no falta_remota=no copias=()
+if con_historial; then
+    if [ -n "$destino" ] && ! espejo_al_dia "$destino"; then falta_externa=si; fi
+    if [ -n "$url" ] && ! remoto_al_dia; then falta_remota=si; fi
+fi
+if [ "$aparte" = si ]; then
+    if [ "$falta_externa" = si ] || [ "$falta_remota" = si ]; then
+        setsid bash "$KIT/respaldar.sh" --solo-copia < /dev/null > /dev/null 2>&1 9>&- &
+    fi
+elif con_historial; then
+    if [ -z "$destino" ]; then
+        decir "Copia externa: no hay dónde hacerla (ver LEEME.md)"
+    elif [ "$falta_externa" = no ]; then
+        decir "Copia externa: al día ($destino)"
+    elif espejo "$destino"; then
+        decir "Copia externa: actualizada ($destino)"
+    else
+        copias+=("no pude actualizar la copia externa en $destino")
+    fi
+    if [ -n "$url" ]; then
+        codigo=0
+        if [ "$falta_remota" = si ]; then subir || codigo=$?; fi
+        case $falta_remota$codigo in
+            no0) decir "Copia remota: al día ($(sin_clave "$url"))" ;;
+            si0) decir "Copia remota: actualizada ($(sin_clave "$url"))" ;;
+            si2) copias+=("la copia remota tiene versiones que este equipo no tiene: $KIT/actualizar.sh las trae") ;;
+            *) copias+=("no pude actualizar la copia remota ($(sin_clave "$url")): sin conexión, sin permiso o el repositorio no existe") ;;
+        esac
+    fi
+    # Lo que falle en segundo plano no tiene a quién contárselo: queda apuntado para que el
+    # vigilante lo diga una vez. A mano ya se ve en pantalla, así que se da por visto.
+    pendiente=$(printf '%s; ' ${copias[@]+"${copias[@]}"})
+    printf '%s\n' "${pendiente%; }" > "$ESTADO/aviso-copias"
+    [ "$solo_copia" = si ] || printf '%s\n' "${pendiente%; }" > "$ESTADO/aviso-copias-visto"
+    notas+=(${copias[@]+"${copias[@]}"})
 fi
 
 if [ ${#notas[@]} -gt 0 ]; then

@@ -90,3 +90,39 @@ espejo_al_dia() {
         && [ "$(cat "$ESTADO/copia-externa-version" 2> /dev/null)" = "$(git_kit rev-parse HEAD 2> /dev/null)" ] \
         && cmp -s "$destino/statusline.sh" <(git_kit show HEAD:statusline.sh 2> /dev/null)
 }
+
+# Rama en la que está la carpeta y dirección de su repositorio remoto (origin), si lo tiene.
+# Con la variable STATUSLINE_SIN_REMOTO definida, la carpeta se comporta como si no lo tuviera.
+rama_kit() { git_kit symbolic-ref --short HEAD 2> /dev/null; }
+remoto() {
+    [ -z "${STATUSLINE_SIN_REMOTO:-}" ] || return 0
+    con_historial && git_kit remote get-url origin 2> /dev/null || true
+}
+sin_clave() { printf '%s' "$1" | sed -E 's#^([a-z]+://)[^/@]*@#\1#'; }
+
+# ¿El remoto tenía esta misma versión la última vez que se habló con él? (No usa la red.)
+remoto_al_dia() {
+    local rama
+    rama=$(rama_kit) || return 1
+    [ "$(git_kit rev-parse -q --verify "refs/remotes/origin/$rama" 2> /dev/null)" = "$(git_kit rev-parse HEAD 2> /dev/null)" ]
+}
+
+# Git contra el remoto sin hacer preguntas (contraseñas, frases de paso) y con tiempo límite:
+# así lo pueden usar el vigilante y los respaldos en segundo plano.
+git_callado() {
+    local ssh
+    ssh=$(git_kit config --get core.sshCommand 2> /dev/null) || ssh=${GIT_SSH_COMMAND:-ssh}
+    LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GCM_INTERACTIVE=never \
+        GIT_SSH_COMMAND="$ssh -o BatchMode=yes -o ConnectTimeout=10" \
+        timeout 60 git -C "$KIT" "$@"
+}
+
+# Sube la rama actual al remoto. Devuelve 0 si quedó al día, 2 si el remoto tiene versiones
+# que aquí faltan (nunca se pisan) y 1 si no se pudo: sin red, sin permiso o no existe.
+subir() {
+    local rama salida
+    rama=$(rama_kit) || return 1
+    if salida=$(git_callado push -q origin "HEAD:refs/heads/$rama" 2>&1); then return 0; fi
+    case $salida in *rejected* | *"fetch first"* | *non-fast-forward*) return 2 ;; esac
+    return 1
+}

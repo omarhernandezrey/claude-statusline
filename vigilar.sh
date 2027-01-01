@@ -5,7 +5,8 @@
 #   - Si el script instalado cambió, guarda esa versión (respaldar.sh) sin pisar nada.
 #   - Si settings.json pierde la clave statusLine, pasa a usar otro programa o cambia sus
 #     valores, avisa una vez y dice qué hacer. Nunca cambia settings.json por su cuenta.
-#   - Si la copia externa se quedó atrás respecto al historial, la actualiza en segundo plano.
+#   - Si la copia externa o la remota se quedaron atrás respecto al historial, las actualiza
+#     en segundo plano; si no pudo, lo dice una vez en la sesión siguiente.
 #
 # Es rápido y silencioso: solo habla cuando hay una novedad, y nunca interrumpe la sesión.
 KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2> /dev/null && pwd -P) || exit 0
@@ -57,9 +58,24 @@ if [ -f "$AJUSTES" ]; then
     fi
 fi
 
-# 3. La copia externa sigue al historial: si se quedó atrás, se actualiza en segundo plano
-if con_historial && [ "$(git_kit rev-parse HEAD 2> /dev/null)" != "$(cat "$ESTADO/copia-externa-version" 2> /dev/null)" ]; then
-    setsid bash "$KIT/respaldar.sh" --solo-copia < /dev/null > /dev/null 2>&1 &
+# 3. Las copias siguen al historial: si la externa o la remota se quedaron atrás, se actualizan
+#    en segundo plano. Lo que ese trabajo no pudo hacer la vez anterior se cuenta ahora, una vez.
+pendiente=$(cat "$ESTADO/aviso-copias" 2> /dev/null)
+contado=$(cat "$ESTADO/aviso-copias-visto" 2> /dev/null)
+if [ -n "$pendiente" ] && [ "$pendiente" != "$contado" ]; then
+    printf '%s\n' "$pendiente" > "$ESTADO/aviso-copias-visto"
+    avisos+=("$pendiente")
+elif [ -z "$pendiente" ] && [ -n "$contado" ]; then
+    printf '\n' > "$ESTADO/aviso-copias-visto"  # ya se arregló: un fallo futuro volverá a avisarse
+fi
+if con_historial; then
+    atras=no
+    if { [ -n "${STATUSLINE_COPIA_EXTERNA:-}" ] || [ -s "$ESTADO/copia-externa" ]; } \
+        && [ "$(git_kit rev-parse HEAD 2> /dev/null)" != "$(cat "$ESTADO/copia-externa-version" 2> /dev/null)" ]; then
+        atras=si
+    fi
+    if [ -n "$(remoto)" ] && ! remoto_al_dia; then atras=si; fi
+    if [ "$atras" = si ]; then setsid bash "$KIT/respaldar.sh" --solo-copia < /dev/null > /dev/null 2>&1 & fi
 fi
 
 if [ ${#avisos[@]} -gt 0 ]; then

@@ -20,7 +20,9 @@ case ${1:-} in
     -h | --help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) morir "opción desconocida: $1 (prueba --help)" ;;
 esac
-command -v python3 > /dev/null 2>&1 || morir "falta python3: el status line lo necesita"
+command -v python3 > /dev/null 2>&1 || morir "falta python3: el status line lo necesita (3.9 o posterior)"
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' \
+    || morir "python3 es $(python3 -c 'import platform; print(platform.python_version())') y el status line necesita 3.9 o posterior; no instalo nada"
 
 # Desde una copia suelta (por ejemplo, la de Windows) primero se recupera la carpeta completa,
 # con su historial, y se sigue desde ella.
