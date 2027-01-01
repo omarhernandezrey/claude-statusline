@@ -242,9 +242,12 @@ def main():
     if ctx is not None and used:
         # Sin «de N»: el porcentaje es sobre el umbral de autocompactación, no sobre la ventana total
         detail = [(SOFT, f"  {tokens(used)}"), (LABEL, " tokens")]
+    usd = number(get(data, "cost", "total_cost_usd"))
+    money = NA if usd is None else "US$ " + f"{usd:.2f}".replace(".", ",")
+    cost = [sep, (LABEL, "Costo  "), (SOFT, money)]
     bar = max(size, 6)
     print(first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra
-                     for n, extra in ((bar, detail), (bar, []), (0, []))], limit))
+                     for n, extra in ((bar, detail + cost), (bar, cost), (0, cost), (0, []))], limit))
     print(render(line3, limit))
 
 
