@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Status line de Claude Code: usa solo el JSON recibido por stdin (sin red).
+# Copia versionada, pruebas y restauración: ~/personalProjects/claude-statusline (LEEME.md).
+# Para cambiarlo, edita la copia de esa carpeta y ejecuta su instalar.sh.
 # El programa va entre comillas simples: no usar comillas simples dentro.
+command -v python3 >/dev/null 2>&1 || { echo "Status line: falta python3"; exit 0; }
 exec python3 -I -S -c '
 import hashlib, json, math, os, subprocess, sys, time, unicodedata
 
@@ -98,13 +101,19 @@ def mtime(path):
         return None
 
 
-def git_info(cwd, session):
-    """(rama, archivos sin confirmar); rama vacía si no hay repo."""
+def cache_folder():
     # XDG_RUNTIME_DIR es privado y se vacía al reiniciar: no acumula archivos.
     base = os.environ.get("XDG_RUNTIME_DIR", "")
     if not os.access(base, os.W_OK):
         base = os.path.expanduser("~/.cache")
-    folder = os.path.join(base, "claude-statusline")
+    return os.path.join(base, "claude-statusline")
+
+
+def git_info(cwd, session):
+    """(rama, archivos sin confirmar); rama vacía si no hay repo. A git lo consulta un proceso
+    aparte, que sigue aunque Claude Code cancele este: aquí se le espera como mucho un cuarto
+    de segundo y, si tarda más, se muestra lo último que se supo."""
+    folder = cache_folder()
     path = os.path.join(folder, hashlib.sha256(session.encode()).hexdigest()[:24] + ".json")
     now = time.time()
 
@@ -112,62 +121,66 @@ def git_info(cwd, session):
         try:
             with open(path, encoding="utf-8") as f:
                 c = json.load(f)
-            return c if c["cwd"] == cwd and now >= c["ts"] - 60 else {}
+            sound = (c["cwd"] == cwd and now >= c["ts"] - 60 and c["ttl"] >= 0 and isinstance(c["branch"], str)
+                     and isinstance(c["stamps"], list) and all(isinstance(name, str) for name in c["files"])
+                     and (c["dirty"] is None or isinstance(c["dirty"], int)))
+            return c if sound else {}
         except (OSError, ValueError, KeyError, TypeError):
             return {}
 
-    def save(dirty, ttl):
+    def save(files, branch, dirty, ttl):
         try:
             os.makedirs(folder, mode=0o700, exist_ok=True)
             tmp = f"{path}.{os.getpid()}"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"cwd": cwd, "ts": time.time(), "ttl": ttl, "files": files, "stamps": stamps,
-                           "branch": branch, "dirty": dirty}, f)
+                json.dump({"cwd": cwd, "ts": time.time(), "ttl": ttl, "files": files,
+                           "stamps": [mtime(name) for name in files], "branch": branch, "dirty": dirty}, f)
             os.replace(tmp, path)
         except OSError:
             pass
 
+    def known(entry):
+        return entry.get("branch", ""), entry.get("dirty")
+
     old = load()
-    if old and now - old["ts"] < old["ttl"] and old["stamps"] == [mtime(f) for f in old["files"]]:
-        return old["branch"], old["dirty"]
+    if old and now - old["ts"] < old["ttl"] and old["stamps"] == [mtime(name) for name in old["files"]]:
+        return known(old)
 
-    files = (git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "HEAD",
-                 "--git-path", "index") or "").splitlines()
-    stamps = [mtime(f) for f in files]
-    if not files:
-        branch = ""
-        save(None, GIT_TTL)
-        return branch, None
-    branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD") or ""
-    if not branch:
-        sha = git(cwd, "rev-parse", "--short", "HEAD")
-        branch = f"({sha})" if sha else ""
-
-    # Contar cambios puede ser lento: lo hace un proceso aparte que sobrevive aunque
-    # Claude Code cancele este. Mientras termina se muestra el último valor conocido.
-    dirty = old.get("dirty")
-    save(dirty, 30)
+    # Marca de consulta en curso, con lo último que se supo: las ejecuciones que lleguen
+    # mientras tanto la usan y no lanzan otra consulta.
+    save(old.get("files", []), *known(old), 30)
     try:
         pid = os.fork()
     except OSError:
-        return branch, dirty
+        return known(old)
     if pid == 0:
         try:
             os.setsid()
             null = os.open(os.devnull, os.O_RDWR)
             for fd in (0, 1, 2):
                 os.dup2(null, fd)
-            status = git(cwd, "status", "--porcelain", "--untracked-files=all", timeout=25)
-            count = None if status is None else len(status.splitlines())
-            save(count, max(GIT_TTL, 20 * (time.time() - now)))
+            files = (git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "HEAD",
+                         "--git-path", "index", timeout=10) or "").splitlines()
+            if not files:
+                save([], "", None, GIT_TTL)
+            else:
+                branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD", timeout=10) or ""
+                if not branch:
+                    sha = git(cwd, "rev-parse", "--short", "HEAD", timeout=10)
+                    branch = f"({sha})" if sha else ""
+                save(files, branch, old.get("dirty"), 30)  # la rama ya se puede mostrar
+                # Contar cambios puede ser lento en repos grandes: es lo último que se hace
+                status = git(cwd, "status", "--porcelain", "--untracked-files=all", timeout=25)
+                count = None if status is None else len(status.splitlines())
+                save(files, branch, count, max(GIT_TTL, 20 * (time.time() - now)))
         finally:
             os._exit(0)
     deadline = time.monotonic() + 0.25
     while time.monotonic() < deadline:
         if os.waitpid(pid, os.WNOHANG)[0]:
-            return branch, load().get("dirty")
+            break
         time.sleep(0.004)
-    return branch, dirty
+    return known(load() or old)
 
 
 def gauge(pct, size):
@@ -455,16 +468,29 @@ def reset_cell(pct, epoch, weekly, level):
     return [full, full[:2], [(LABEL, "↻ "), (SOFT, clock)]][2 - level:], (9 if level else 2) + len(clock) + room
 
 
-def main():
+def read_input():
+    """El JSON que envía Claude Code. Sin entrada (al ejecutarlo a mano) o con una entrada
+    ilegible vale vacío, y cada dato que falte se muestra con una raya."""
+    stdin = sys.stdin
+    if stdin is None or stdin.isatty():
+        return {}
     try:
-        data = json.loads(sys.stdin.buffer.read())
+        return json.loads(stdin.buffer.read())
     except ValueError:
-        data = {}
+        return {}
+
+
+def usable_width():
+    """Columnas disponibles: las de la terminal menos las 4 que Claude Code deja de margen."""
     try:
         cols = int(os.environ.get("COLUMNS", ""))
     except ValueError:
         cols = 0
-    limit = max(10, (cols if cols > 0 else 80) - 4)
+    return max(10, (cols if cols > 0 else 80) - 4)
+
+
+def main(data):
+    limit = usable_width()
     sep = (TRACK, "  │  ")
     ctx = number(get(data, "context_window", "used_percentage"))
     p5, r5 = limit_data(data, "five_hour")
@@ -577,9 +603,45 @@ def main():
         return [f"{LABEL}{a:<10}{RESET}{one}{render([sep], 5)}{LABEL}{b:<9}{RESET}{two}".rstrip()
                 for a, one, b, two in rows]
 
-    for art, line in zip(clawd, roomy and table() or compact()):
-        print(art + line)
+    # Todo de una vez: o salen las tres líneas o, si algo falla antes, la de rescate
+    sys.stdout.write("".join(art + line + "\n" for art, line in zip(clawd, roomy and table() or compact())))
 
 
-main()
+def rescue(data, error):
+    """Último recurso ante un fallo inesperado: una línea sencilla en lugar de un status line
+    vacío, y el detalle del error guardado en un archivo para poder corregirlo."""
+    log = ""
+    try:
+        import traceback
+        folder = cache_folder()
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        log = os.path.join(folder, "error.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+            f.write("".join(traceback.format_exception(type(error), error, error.__traceback__)))
+    except Exception:
+        log = ""
+    try:
+        note = f"modo seguro: el status line falló ({type(error).__name__})" + (f"; detalle en {log}" if log else "")
+        out = render([(LABEL, "Modelo    "), (BOLD + MODEL, text(get(data, "model", "display_name")) or NA),
+                      (TRACK, "  │  "), (YELLOW, note)], usable_width())
+    except Exception:
+        out = "Status line en modo seguro"
+    try:
+        sys.stdout.write(out + "\n")
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+data = {}
+try:
+    data = read_input()
+    main(data)
+    sys.stdout.flush()
+except BrokenPipeError:
+    # Claude Code canceló esta ejecución y ya no lee la salida: se termina sin ruido
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+except Exception as error:
+    rescue(data, error)
 '
