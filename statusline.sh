@@ -8,8 +8,7 @@ RESET, BOLD = "\x1b[0m", "\x1b[1m"
 # Paleta de 256 colores: tonos suaves, legibles en fondos oscuros.
 LABEL, TRACK, SOFT, MODEL, FOLDER, BRANCH, GREEN, YELLOW, RED = (
     f"\x1b[38;5;{c}m" for c in (245, 239, 250, 216, 111, 176, 114, 221, 203))
-CRAB = "\x1b[38;5;173m"
-CRAB_MIN = 76  # columnas que deben quedar para los datos; si no, no hay cangrejo
+CRAB_MIN = 73  # columnas que deben quedar para los datos; si no, no hay cangrejo
 DAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 NA = "—"
 EFFORT = {"low": "bajo", "medium": "medio", "high": "alto", "xhigh": "muy alto", "max": "máximo"}
@@ -220,70 +219,132 @@ def limit_data(data, key):
     return pct, reset
 
 
-# Clawd en miniatura: cada pose son 2 filas de 5 celdas; la tercera fila
-# queda libre arriba (efectos) o abajo (cuando salta).
-POSES = {
-    "front": (" ▛█▜ ", "▀▛▀▜▀"),
-    "blink": (" ███ ", "▀▛▀▜▀"),
-    "left": (" ▜█▜ ", "▀▛▀▜▀"),
-    "right": (" ▛█▛ ", "▀▛▀▜▀"),
-    "step": (" ▛█▜ ", "▀▜▀▛▀"),
-    "stepl": (" ▜█▜ ", "▀▜▀▛▀"),
-    "stepr": (" ▛█▛ ", "▀▜▀▛▀"),
-    "wavel": ("▄▛█▜ ", " ▛▀▜▀"),
-    "waver": (" ▛█▜▄", "▀▛▀▜ "),
-    "up": ("▄▛█▜▄", " ▛▀▜ "),
-    "snip": ("▀▛█▜▀", " ▛▀▜ "),
-    "crouch": (" ▄▄▄ ", "▀███▀"),
-    "sleep": (" ▄▄▄ ", "▄███▄"),
-    "push": ("▄███▄", " ▛▀▜ "),
-    "thin": (" ▐█▌ ", " ▀█▀ "),
-    "sink": ("     ", "▁▛█▜▁"),
-    "sand": ("     ", "▁▁▁▁▁"),
-}
-ROOM = 3  # celdas que puede caminar
-# Cada escena es una lista de (pose, posición, efecto); un cuadro por segundo.
-# Todas empiezan y terminan en la posición 0, así que se pueden mezclar.
-# El efecto "^" significa que está en el aire.
+# Clawd en pixel art. Cada celda son 2 píxeles (medio bloque: color de letra y de fondo),
+# así que no depende de símbolos que cada fuente dibuja distinto.
+WIDE, TALL = 11, 6  # lienzo en píxeles: 11 columnas por 3 filas
+SHELL, EYE, LID, SAND, WATER, SKY, STEEL, GOLD, PINK, FLY = 173, 16, 130, 179, 74, 117, 247, 221, 211, 244
+GAZE = {"front": (2, 6), "left": (2, 5), "right": (3, 6)}
+
+
+def F(x=0, look="front", arms="", legs=0, y=0, fx=(), text=""):
+    """Un cuadro: posición, mirada, pinzas arriba (L, R o LR), patas, altura, píxeles extra y texto."""
+    return x, look, arms, legs, y, fx, text
+
+
+def draw(frame):
+    x, look, arms, legs, y, fx, text = frame
+    grid = {}
+
+    def put(px, py, color):
+        if 0 <= px < WIDE and 0 <= py < TALL:
+            grid[px, py] = color
+
+    top = 2 - y
+    if look == "spin":  # de perfil
+        for py in range(4):
+            for px in (3, 4, 5) if py < 3 else (3, 5):
+                put(x + px, top + py, SHELL)
+    elif look != "none":
+        low = legs == "sit"
+        top += low
+        for py in range(3):
+            for px in range(1, 8):
+                put(x + px, top + py, SHELL)
+        for side, px in (("L", 0), ("R", 8)):
+            for py in (-1, 0) if side in arms else (2,):
+                put(x + px, top + py, SHELL)
+        if not low:
+            for px in ((1, 3, 5, 7), (2, 4, 6), (1, 2, 6, 7))[legs]:
+                put(x + px, top + 3, SHELL)
+        for px in GAZE.get(look, GAZE["front"]):
+            put(x + px, top + 1, LID if look == "blink" else EYE)
+    for px, py, color in fx:
+        put(px, py, color)
+
+    rows = []
+    for row in range(TALL // 2):
+        line = RESET
+        for px in range(WIDE):
+            up, down = grid.get((px, row * 2)), grid.get((px, row * 2 + 1))
+            letter = text[px:px + 1].strip() if row == 0 else ""
+            if up is None and down is None:
+                line += f"\x1b[1;38;5;252m{letter}{RESET}" if letter else " "
+            elif up == down:
+                line += f"\x1b[48;5;{up}m {RESET}"
+            elif down is None:
+                line += f"\x1b[38;5;{up}m▀{RESET}"
+            elif up is None:
+                line += f"\x1b[38;5;{down}m▄{RESET}"
+            else:
+                line += f"\x1b[38;5;{up};48;5;{down}m▀{RESET}"
+        rows.append(line + "  ")
+    return rows
+
+
+def dots(color, *points):
+    return tuple((px, py, color) for px, py in points)
+
+
+def beach(*bumps):
+    return tuple((px, 5, SAND) for px in range(9)) + tuple((px, 4, SAND) for px in bumps)
+
+
+BAR = dots(STEEL, *((px, 0) for px in range(1, 8))) + dots(FLY, (0, 0), (8, 0))
+UMBRELLA = dots(PINK, (2, 0), (4, 0), (6, 0), (1, 1), (3, 1), (5, 1), (7, 1)) + dots(255, (3, 0), (5, 0), (2, 1), (4, 1), (6, 1))
+# Cada escena es una lista de cuadros, uno por segundo. Todas terminan en la posición 0,
+# así que se pueden mezclar.
 SCENES = {
-    "mira": (("front", 0, ""), ("blink", 0, ""), ("left", 0, ""), ("right", 0, ""), ("front", 0, "")),
-    "pasea": (("stepr", 1, ""), ("right", 2, ""), ("stepr", 3, ""), ("blink", 3, ""),
-              ("stepl", 2, ""), ("left", 1, ""), ("stepl", 0, "")),
-    "saluda": (("waver", 0, ""), ("front", 0, ""), ("waver", 0, ""), ("blink", 0, "")),
-    "baila": (("wavel", 0, "♪"), ("waver", 1, "    ♪"), ("wavel", 0, "♪"), ("waver", 1, "    ♪"),
-              ("up", 0, "♪   ♪")),
-    "salta": (("crouch", 0, ""), ("up", 1, "^"), ("crouch", 2, ""), ("up", 1, "^"), ("crouch", 0, "")),
-    "pinzas": (("snip", 0, ""), ("up", 0, ""), ("snip", 0, ""), ("up", 0, "")),
-    "burbuja": (("front", 0, "   ·"), ("front", 0, "   •"), ("front", 0, "   ○"), ("up", 0, "  ✦")),
-    "duerme": (("blink", 0, ""), ("sleep", 0, "   z"), ("sleep", 0, "   zZ"), ("sleep", 0, "   z"),
-               ("sleep", 0, "   zZ"), ("up", 0, "  !")),
-    "moonwalk": (("left", 0, "♪"), ("stepl", 1, "    ♪"), ("left", 2, "♪"), ("stepl", 3, "    ♪"),
-                 ("thin", 3, ""), ("right", 2, "♪"), ("stepr", 1, "    ♪"), ("up", 0, "  ✦")),
-    "pesas": (("crouch", 0, ""), ("push", 0, "▐━━━▌"), ("up", 0, "▐━━━▌"), ("push", 0, "▐━━━▌"),
-              ("up", 0, "▐━━━▌"), ("blink", 0, "")),
-    "flexiones": (("crouch", 0, "  1"), ("front", 0, "  1"), ("crouch", 0, "  2"), ("front", 0, "  2"),
-                  ("crouch", 0, "  3"), ("up", 0, "  ✦")),
-    "malabares": (("wavel", 0, "•  · "), ("up", 0, " • ·"), ("waver", 0, " ·  •"), ("up", 0, "· • "),
-                  ("wavel", 0, "•  · "), ("up", 0, " • ·"), ("waver", 0, " ·  •")),
-    "paraguas": (("left", 0, "\"  \"  \""), ("up", 0, "▗▄▄▄▖ \""), ("up", 0, "▗▄▄▄▖\""),
-                 ("up", 0, "▗▄▄▄▖ \""), ("up", 0, "▗▄▄▄▖\""), ("right", 0, "")),
-    "piensa": (("left", 0, "  ?"), ("left", 0, "  ."), ("blink", 0, "  .."), ("right", 0, "  ..."),
-               ("up", 0, "  !")),
-    "mosca": (("left", 0, "∙"), ("front", 0, "  ∙"), ("right", 0, "    ∙"), ("right", 0, "      ∙"),
-              ("crouch", 0, "    ∙"), ("snip", 0, "^"), ("blink", 0, "")),
-    "escondite": (("crouch", 0, ""), ("sink", 0, ""), ("sand", 0, ""), ("sand", 0, ""), ("sink", 0, ""),
-                  ("sand", 0, ""), ("up", 0, "^"), ("front", 0, "")),
-    "estornudo": (("blink", 0, "a..."), ("blink", 0, "aa..."), ("crouch", 0, "¡CHÍS!"), ("front", 0, "")),
-    "gira": (("right", 0, ""), ("thin", 0, ""), ("blink", 0, ""), ("thin", 0, ""), ("left", 0, ""),
-             ("front", 0, "")),
+    "mira": (F(), F(look="blink"), F(look="left"), F(look="right"), F()),
+    "pasea": (F(1, "right", legs=1), F(2, "right"), F(2, "blink"), F(1, "left", legs=1), F(0, "left")),
+    "saluda": (F(arms="R"), F(), F(arms="R"), F(look="blink")),
+    "baila": (F(0, "left", "L", 1), F(2, "right", "R", 2), F(0, "left", "L", 1), F(2, "right", "R", 2),
+              F(1, arms="LR", y=1), F()),
+    "salta": (F(legs="sit"), F(1, arms="LR", legs=2, y=1), F(2, legs="sit"), F(1, arms="LR", legs=2, y=1),
+              F(legs="sit")),
+    "pinzas": (F(arms="L"), F(arms="R"), F(arms="LR"), F(), F(arms="LR"), F()),
+    "burbuja": (F(fx=dots(SKY, (6, 1))), F(fx=dots(SKY, (6, 0), (7, 0), (6, 1), (7, 1))),
+                F(look="right", fx=dots(SKY, (8, 0), (9, 0), (8, 1), (9, 1))),
+                F(look="right", arms="LR", fx=dots(SKY, (7, 0), (10, 0), (10, 2)))),
+    "duerme": (F(look="blink"), F(look="blink", legs="sit", text="      z"), F(look="blink", legs="sit", text="      zZ"),
+               F(look="blink", legs="sit", text="      z"), F(look="blink", legs="sit", text="      zZ"),
+               F(arms="LR", text="    !")),
+    "moonwalk": (F(0, "left"), F(1, "left", legs=1), F(2, "left"), F(2, "spin"), F(2, "right"),
+                 F(1, "right", legs=1), F(0, "right"), F(arms="LR")),
+    "pesas": (F(legs="sit"), F(arms="LR", fx=BAR), F(look="blink", arms="LR", fx=BAR), F(arms="LR", fx=BAR),
+              F(look="blink")),
+    "flexiones": (F(legs="sit", text="    1"), F(text="    1"), F(legs="sit", text="    2"), F(text="    2"),
+                  F(legs="sit", text="    3"), F(arms="LR", y=1)),
+    "malabares": (F(look="left", arms="L", fx=dots(GOLD, (1, 0)) + dots(SKY, (5, 0)) + dots(PINK, (8, 1))),
+                  F(arms="LR", fx=dots(GOLD, (4, 0)) + dots(SKY, (8, 1)) + dots(PINK, (1, 0))),
+                  F(look="right", arms="R", fx=dots(GOLD, (8, 1)) + dots(SKY, (1, 0)) + dots(PINK, (5, 0))),
+                  F(look="left", arms="L", fx=dots(GOLD, (1, 0)) + dots(SKY, (5, 0)) + dots(PINK, (8, 1))),
+                  F(arms="LR", fx=dots(GOLD, (4, 0)) + dots(SKY, (8, 1)) + dots(PINK, (1, 0)))),
+    "paraguas": (F(look="left", fx=dots(WATER, (1, 0), (5, 1), (9, 0))),
+                 F(look="right", fx=dots(WATER, (3, 1), (7, 0), (10, 2))),
+                 F(arms="LR", fx=UMBRELLA + dots(WATER, (10, 1), (9, 4))),
+                 F(arms="LR", fx=UMBRELLA + dots(WATER, (9, 0), (10, 3))),
+                 F(look="blink", arms="LR", fx=UMBRELLA + dots(WATER, (10, 1), (9, 4))), F()),
+    "piensa": (F(look="left", text="    ?"), F(look="left", text="   ."), F(look="blink", text="   .."),
+               F(look="right", text="   ..."), F(arms="LR", text="    !")),
+    "mosca": (F(look="left", fx=dots(FLY, (0, 0))), F(fx=dots(FLY, (4, 1))), F(look="right", fx=dots(FLY, (8, 0))),
+              F(look="right", fx=dots(FLY, (10, 1))), F(legs="sit", fx=dots(FLY, (7, 0))),
+              F(arms="LR", legs=2, y=1), F(look="blink")),
+    "escondite": (F(legs="sit", fx=beach()), F(y=-1, fx=beach()), F(look="none", fx=beach(3, 4, 5)),
+                  F(look="none", fx=beach(3, 4, 5)), F(look="left", y=-1, fx=beach()),
+                  F(look="right", y=-1, fx=beach()), F(arms="LR", legs=2, y=1, fx=beach()), F()),
+    "estornudo": (F(look="blink", text="  a..."), F(look="blink", arms="LR", text="  aaa"),
+                  F(look="blink", legs="sit", text=" CHIS!"), F()),
+    "gira": (F(look="right"), F(look="spin"), F(look="left"), F(look="spin"), F(look="right"), F()),
 }
 # Solo el 31 de diciembre y el 1 de enero
-FIESTA = (("crouch", 0, "   ·"), ("right", 0, "   ✦"), ("up", 0, " ✦ · ✦"), ("up", 0, "· ✦ ·"), ("snip", 0, "✦ · ✦"))
-ALERT = (("up", 0, "  !"), ("snip", 0, "  !"), ("step", 1, ""), ("up", 2, "^"), ("snip", 2, "  !"), ("step", 1, ""))
-
-
-def pad(row, shift):
-    return (" " * shift + row).ljust(5 + ROOM)
+FIESTA = (
+    F(legs="sit", fx=dots(GOLD, (4, 1))), F(arms="LR", fx=dots(GOLD, (4, 0), (2, 0), (6, 0)) + dots(PINK, (3, 1), (5, 1))),
+    F(1, arms="L", legs=1, fx=dots(SKY, (4, 0), (8, 0)) + dots(PINK, (6, 0), (6, 1))),
+    F(arms="LR", fx=dots(GOLD, (1, 0), (7, 0)) + dots(SKY, (3, 1), (5, 0)) + dots(PINK, (9, 1), (10, 3))),
+    F(look="blink", arms="LR", fx=dots(PINK, (2, 0), (6, 1)) + dots(GOLD, (4, 0), (9, 0), (10, 2))),
+)
+ALERT = (F(arms="LR", text="    !"), F(arms="L", legs=1, text="    !"), F(1, "right", legs=2),
+         F(2, arms="LR", legs=2, y=1), F(2, arms="R", text="      !"), F(1, "left", legs=2))
 
 
 def calm_frame(tick):
@@ -300,12 +361,7 @@ def calm_frame(tick):
 
 
 def crab_rows(alert, tick):
-    pose, shift, effect = ALERT[tick % len(ALERT)] if alert else calm_frame(tick)
-    top, bottom = POSES[pose]
-    body = [(CRAB, top), (CRAB, bottom)]
-    rows = body + [(CRAB, "")] if effect == "^" else [(RED if alert else SOFT, effect), *body]
-    # El color va antes de los espacios para que no se recorten al inicio de la línea
-    return [f"{color}{pad(row, shift)}{RESET}  " for color, row in rows]
+    return draw(ALERT[tick % len(ALERT)] if alert else calm_frame(tick))
 
 
 def main():
@@ -323,8 +379,8 @@ def main():
     p5, r5 = limit_data(data, "five_hour")
     p7, r7 = limit_data(data, "seven_day")
     crab = ["", "", ""]
-    if limit - ROOM - 7 >= CRAB_MIN:
-        limit -= ROOM + 7
+    if limit - WIDE - 2 >= CRAB_MIN:
+        limit -= WIDE + 2
         crab = crab_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 80, int(time.time()))
     # Línea 1
     model = text(get(data, "model", "display_name")) or NA
