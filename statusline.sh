@@ -8,6 +8,8 @@ RESET, BOLD = "\x1b[0m", "\x1b[1m"
 # Paleta de 256 colores: tonos suaves, legibles en fondos oscuros.
 LABEL, TRACK, SOFT, MODEL, FOLDER, BRANCH, GREEN, YELLOW, RED = (
     f"\x1b[38;5;{c}m" for c in (245, 239, 250, 216, 111, 176, 114, 221, 203))
+CRAB = "\x1b[38;5;173m"
+CRAB_MIN = 76  # columnas que deben quedar para los datos; si no, no hay cangrejo
 DAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 NA = "—"
 EFFORT = {"low": "bajo", "medium": "medio", "high": "alto", "xhigh": "muy alto", "max": "máximo"}
@@ -70,12 +72,12 @@ def first_fit(variants, limit):
     return render(segments, limit)
 
 
-def git(cwd, *args):
+def git(cwd, *args, timeout=2):
     """Salida de git, o None si falla o tarda demasiado."""
     try:
         r = subprocess.run(
             ["git", "-c", "core.fsmonitor=false", "-C", cwd, *args], capture_output=True,
-            encoding="utf-8", errors="replace", timeout=2, stdin=subprocess.DEVNULL,
+            encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
         return r.stdout.rstrip("\n") if r.returncode == 0 else None
@@ -99,37 +101,66 @@ def git_info(cwd, session):
     folder = os.path.join(base, "claude-statusline")
     path = os.path.join(folder, hashlib.sha256(session.encode()).hexdigest()[:24] + ".json")
     now = time.time()
-    if session:
+
+    def load():
         try:
             with open(path, encoding="utf-8") as f:
                 c = json.load(f)
-            if (c["cwd"] == cwd and 0 <= now - c["ts"] < c["ttl"]
-                    and c["stamps"] == [mtime(f) for f in c["files"]]):
-                return c["branch"], c["dirty"]
+            return c if c["cwd"] == cwd and now >= c["ts"] - 60 else {}
         except (OSError, ValueError, KeyError, TypeError):
-            pass
-    files = (git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "HEAD",
-                 "--git-path", "index") or "").splitlines()
-    stamps = [mtime(f) for f in files]
-    branch, dirty = "", None
-    if files:
-        branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD") or ""
-        if not branch:
-            sha = git(cwd, "rev-parse", "--short", "HEAD")
-            branch = f"({sha})" if sha else ""
-        status = git(cwd, "status", "--porcelain", "--untracked-files=all")
-        dirty = None if status is None else len(status.splitlines())
-    ttl = max(GIT_TTL, 20 * (time.time() - now))  # repos lentos: se consulta menos
-    if session:
+            return {}
+
+    def save(dirty, ttl):
         try:
             os.makedirs(folder, mode=0o700, exist_ok=True)
             tmp = f"{path}.{os.getpid()}"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"cwd": cwd, "ts": now, "ttl": ttl, "files": files, "stamps": stamps,
+                json.dump({"cwd": cwd, "ts": time.time(), "ttl": ttl, "files": files, "stamps": stamps,
                            "branch": branch, "dirty": dirty}, f)
             os.replace(tmp, path)
         except OSError:
             pass
+
+    old = load()
+    if old and now - old["ts"] < old["ttl"] and old["stamps"] == [mtime(f) for f in old["files"]]:
+        return old["branch"], old["dirty"]
+
+    files = (git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "HEAD",
+                 "--git-path", "index") or "").splitlines()
+    stamps = [mtime(f) for f in files]
+    if not files:
+        branch = ""
+        save(None, GIT_TTL)
+        return branch, None
+    branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD") or ""
+    if not branch:
+        sha = git(cwd, "rev-parse", "--short", "HEAD")
+        branch = f"({sha})" if sha else ""
+
+    # Contar cambios puede ser lento: lo hace un proceso aparte que sobrevive aunque
+    # Claude Code cancele este. Mientras termina se muestra el último valor conocido.
+    dirty = old.get("dirty")
+    save(dirty, 30)
+    try:
+        pid = os.fork()
+    except OSError:
+        return branch, dirty
+    if pid == 0:
+        try:
+            os.setsid()
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                os.dup2(null, fd)
+            status = git(cwd, "status", "--porcelain", "--untracked-files=all", timeout=25)
+            count = None if status is None else len(status.splitlines())
+            save(count, max(GIT_TTL, 20 * (time.time() - now)))
+        finally:
+            os._exit(0)
+    deadline = time.monotonic() + 0.25
+    while time.monotonic() < deadline:
+        if os.waitpid(pid, os.WNOHANG)[0]:
+            return branch, load().get("dirty")
+        time.sleep(0.004)
     return branch, dirty
 
 
@@ -189,6 +220,29 @@ def limit_data(data, key):
     return pct, reset
 
 
+# Clawd: cada pose son 3 filas de 9 celdas
+BODY, FEET, STEP = "▝▜█████▛▘", "  ▘▘ ▝▝  ", "  ▝▝ ▘▘  "
+POSES = {
+    "front": (" ▐▛███▜▌ ", BODY, FEET),
+    "blink": (" ▐█████▌ ", BODY, FEET),
+    "left": (" ▐▟███▟▌ ", BODY, FEET),
+    "right": (" ▐▙███▙▌ ", BODY, FEET),
+    "step": (" ▐▛███▜▌ ", BODY, STEP),
+    "wave": ("▗▟▛███▜▙▖", " ▜█████▛ ", FEET),
+}
+# (pose, desplazamiento): un cuadro por segundo
+CALM = (("front", 0), ("blink", 0), ("front", 0), ("right", 0), ("step", 1), ("front", 2), ("step", 2),
+        ("blink", 2), ("wave", 2), ("front", 2), ("wave", 2), ("left", 2), ("step", 1), ("front", 0))
+ALERT = (("wave", 0), ("step", 1), ("wave", 2), ("step", 1))
+
+
+def crab_rows(alert):
+    frames = ALERT if alert else CALM
+    pose, shift = frames[int(time.time()) % len(frames)]
+    # El color va antes de los espacios para que no se recorten al inicio de la línea
+    return [f"{CRAB}{" " * shift}{row}{" " * (2 - shift)}{RESET}  " for row in POSES[pose]]
+
+
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read())
@@ -200,6 +254,13 @@ def main():
         cols = 0
     limit = max(10, (cols if cols > 0 else 80) - 4)
     sep = (TRACK, "  │  ")
+    ctx = number(get(data, "context_window", "used_percentage"))
+    p5, r5 = limit_data(data, "five_hour")
+    p7, r7 = limit_data(data, "seven_day")
+    crab = ["", "", ""]
+    if limit - 13 >= CRAB_MIN:
+        limit -= 13
+        crab = crab_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 80)
     # Línea 1
     model = text(get(data, "model", "display_name")) or NA
     level = text(get(data, "effort", "level"))
@@ -225,12 +286,10 @@ def main():
         line = [(LABEL, a), (BOLD + MODEL, model), sep, (LABEL, e), (SOFT, effort), sep, (LABEL, b), (FOLDER, path)]
         return line + [sep, (LABEL, c), (BRANCH, branch)] + state if branch else line
 
-    print(first_fit([head(folder, True, changes), head(short, True, changes),
+    print(crab[0] + first_fit([head(folder, True, changes), head(short, True, changes),
                      head(short, True, brief), head(short, False, brief)], limit))
 
     # Línea 3: se calcula antes para que la barra de contexto mida lo mismo
-    p5, r5 = limit_data(data, "five_hour")
-    p7, r7 = limit_data(data, "seven_day")
 
     def window(label, pct, reset, weekly, word, size, left):
         line = [(LABEL, label)] + gauge(pct, size)
@@ -251,7 +310,6 @@ def main():
     size, line3 = next((o for o in options if width(o[1]) <= limit), options[-1])
 
     # Línea 2
-    ctx = number(get(data, "context_window", "used_percentage"))
     used = number(get(data, "context_window", "total_input_tokens"))
     detail = []
     if ctx is not None and used:
@@ -263,10 +321,10 @@ def main():
     ms = number(get(data, "cost", "total_duration_ms"))
     elapsed = [sep, (LABEL, "Sesión  "), (SOFT, NA if ms is None else span(max(0, int(ms // 60000))))]
     bar = max(size, 6)
-    print(first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra for n, extra in (
+    print(crab[1] + first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra for n, extra in (
         (bar, detail + cost + elapsed), (bar, detail[:1] + cost + elapsed), (bar, cost + elapsed),
         (bar, cost), (0, cost), (0, []))], limit))
-    print(render(line3, limit))
+    print(crab[2] + render(line3, limit))
 
 
 main()
