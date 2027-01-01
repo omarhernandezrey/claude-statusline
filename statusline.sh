@@ -45,10 +45,11 @@ def width(segments):
     return sum(char_width(c) for _, s in segments for c in s)
 
 
-def render(segments, limit):
-    cut = width(segments) > limit
-    room = limit - 1 if cut else limit
-    out = []
+def trim(segments, limit):
+    """Los segmentos que caben en limit columnas; si sobra texto, acaban en puntos suspensivos."""
+    if width(segments) <= limit:
+        return segments
+    out, room = [], limit - 1
     for color, s in segments:
         kept = ""
         for c in s:
@@ -57,18 +58,24 @@ def render(segments, limit):
                 break
             room -= char_width(c)
             kept += c
-        if kept:
-            out.append(f"{color}{kept}{RESET}")
+        out.append((color, kept))
         if room < 0:
             break
-    return "".join(out) + ("…" if cut else "")
+    return out + [("", "…")]
+
+
+def render(segments, limit):
+    return "".join(f"{color}{s}{RESET}" for color, s in trim(segments, limit) if s)
 
 
 def first_fit(variants, limit):
-    for segments in variants:
-        if width(segments) <= limit:
-            break
-    return render(segments, limit)
+    return render(next((v for v in variants if width(v) <= limit), variants[-1]), limit)
+
+
+def fit(variants, size):
+    """Una celda de la tabla: como first_fit, pero rellenada con espacios hasta size columnas."""
+    cell = trim(next((v for v in variants if width(v) <= size), variants[-1]), size)
+    return render(cell, size) + " " * (size - width(cell))
 
 
 def git(cwd, *args, timeout=2):
@@ -416,6 +423,38 @@ def clawd_rows(alert, tick):
     return draw(ALERT[tick % len(ALERT)] if alert else calm_frame(tick))
 
 
+def pair(firsts, seconds, main, side):
+    """Fila de un panel: un dato en la columna principal y otro en la de detalles. Si el primero
+    no cabe en su columna se escriben seguidos, y si ni así caben, cada uno se recorta en la suya."""
+    whole = main + 2 + side
+    if not seconds:
+        return fit(firsts, whole)
+    first = next((f for f in firsts if width(f) <= main), None)
+    if first is None:
+        flows = (f + [(LABEL, "  ")] + s for f in firsts for s in seconds)
+        flow = next((v for v in flows if width(v) <= whole), None)
+        if flow:
+            return fit([flow], whole)
+        first = firsts[-1]
+    return fit([first], main) + "  " + fit(seconds, side)
+
+
+def reset_cell(pct, epoch, weekly, level):
+    """Detalle de un límite: variantes del texto de reinicio, de la del nivel pedido a la más
+    corta, y el ancho que se le reserva. Es el mayor de su clase (minutos, horas o días que
+    faltan), para que la tabla no cambie de forma a cada minuto."""
+    if pct is None and epoch is None:
+        return [[]], 0  # sin datos basta el guion del porcentaje
+    clock = reset_label(epoch, weekly)
+    full = [(LABEL, "reinicia "), (SOFT, clock), (LABEL, remaining(epoch))]
+    room = 0
+    if level == 2 and epoch is not None:
+        minutes = (epoch - time.time()) / 60
+        hours = " (en 23 h 59 min)" if weekly else " (en 4 h 59 min)"
+        room = len(" (en 6 d 23 h)" if minutes >= 1440 else hours if minutes >= 60 else " (en 59 min)")
+    return [full, full[:2], [(LABEL, "↻ "), (SOFT, clock)]][2 - level:], (9 if level else 2) + len(clock) + room
+
+
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read())
@@ -430,8 +469,8 @@ def main():
     ctx = number(get(data, "context_window", "used_percentage"))
     p5, r5 = limit_data(data, "five_hour")
     p7, r7 = limit_data(data, "seven_day")
-    clawd = ["", "", ""]
-    if limit - WIDE - 2 >= CLAWD_MIN:
+    clawd, roomy = ["", "", ""], limit - WIDE - 2 >= CLAWD_MIN
+    if roomy:
         limit -= WIDE + 2
         clawd = clawd_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 80, int(time.time()))
     # Línea 1
@@ -454,50 +493,92 @@ def main():
     changes = [(LABEL, "  todo confirmado")] if dirty == 0 else [(SOFT, f"  {count}"), (LABEL, " sin confirmar")]
     brief = [] if dirty == 0 else [(SOFT, f" ±{count}")]
 
-    def head(path, labels, state):
-        a, e, b, c = ("Modelo    ", "Esfuerzo ", "Carpeta ", "Rama ") if labels else ("", "", "", "")
-        line = [(LABEL, a), (BOLD + MODEL, model), sep, (LABEL, e), (SOFT, effort), sep, (LABEL, b), (FOLDER, path)]
-        return line + [sep, (LABEL, c), (BRANCH, branch)] + state if branch else line
-
-    print(clawd[0] + first_fit([head(folder, True, changes), head(short, True, changes),
-                     head(short, True, brief), head(short, False, brief)], limit))
-
-    # Línea 3: se calcula antes para que la barra de contexto mida lo mismo
-
-    def window(label, pct, reset, weekly, word, size, left):
-        line = [(LABEL, label)] + gauge(pct, size)
-        if pct is None and reset is None:
-            return line  # sin datos basta un solo guion
-        return line + [(LABEL, word), (SOFT, reset_label(reset, weekly)),
-                       (LABEL, remaining(reset) if left else "")]
-
-    def limits(l5, l7, word, size, gap=sep, left=False):
-        return window(l5, p5, r5, False, word, size, left) + [gap] + window(l7, p7, r7, True, word, size, left)
-
-    full, tight = ("5 horas   ", "Semana  "), ("5 h ", "Sem ")
-    slim = (TRACK, " │ ")
-    options = ([(n, limits(*full, "  reinicia ", n, left=True)) for n in (20, 16, 12, 10)]
-               + [(n, limits(*full, "  reinicia ", n)) for n in (16, 12, 10)]
-               + [(n, limits(*full, "  ↻ ", n)) for n in (12, 10, 8, 6)]
-               + [(n, limits(*tight, " ↻ ", n, slim)) for n in (6, 4, 3, 0)])
-    size, line3 = next((o for o in options if width(o[1]) <= limit), options[-1])
-
-    # Línea 2
     used = number(get(data, "context_window", "total_input_tokens"))
-    detail = []
-    if ctx is not None and used:
-        # Sin «de N»: el porcentaje es sobre el umbral de autocompactación, no sobre la ventana total
-        detail = [(SOFT, f"  {tokens(used)}"), (LABEL, " tokens")]
+    # Sin «de N»: el porcentaje es sobre el umbral de autocompactación, no sobre la ventana total
+    amount = [(SOFT, tokens(used))] if ctx is not None and used else []
     usd = number(get(data, "cost", "total_cost_usd"))
     money = NA if usd is None else "US$ " + f"{usd:.2f}".replace(".", ",")
-    cost = [sep, (LABEL, "Costo  "), (SOFT, money)]
     ms = number(get(data, "cost", "total_duration_ms"))
-    elapsed = [sep, (LABEL, "Sesión  "), (SOFT, NA if ms is None else span(max(0, int(ms // 60000))))]
-    bar = max(size, 6)
-    print(clawd[1] + first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra for n, extra in (
-        (bar, detail + cost + elapsed), (bar, detail[:1] + cost + elapsed), (bar, cost + elapsed),
-        (bar, cost), (0, cost), (0, []))], limit))
-    print(clawd[2] + render(line3, limit))
+    lasted = NA if ms is None else span(max(0, int(ms // 60000)))
+
+    def compact():
+        """Las tres líneas, cada una a su aire: para terminales angostas."""
+        def head(path, labels, state):
+            a, e, b, c = ("Modelo    ", "Esfuerzo ", "Carpeta ", "Rama ") if labels else ("", "", "", "")
+            line = [(LABEL, a), (BOLD + MODEL, model), sep, (LABEL, e), (SOFT, effort), sep, (LABEL, b), (FOLDER, path)]
+            return line + [sep, (LABEL, c), (BRANCH, branch)] + state if branch else line
+
+        def window(label, pct, reset, weekly, word, size, left):
+            line = [(LABEL, label)] + gauge(pct, size)
+            if pct is None and reset is None:
+                return line  # sin datos basta un solo guion
+            return line + [(LABEL, word), (SOFT, reset_label(reset, weekly)),
+                           (LABEL, remaining(reset) if left else "")]
+
+        def limits(l5, l7, word, size, gap=sep, left=False):
+            return window(l5, p5, r5, False, word, size, left) + [gap] + window(l7, p7, r7, True, word, size, left)
+
+        full, tight = ("5 horas   ", "Semana  "), ("5 h ", "Sem ")
+        slim = (TRACK, " │ ")
+        options = ([(n, limits(*full, "  reinicia ", n, left=True)) for n in (20, 16, 12, 10)]
+                   + [(n, limits(*full, "  reinicia ", n)) for n in (16, 12, 10)]
+                   + [(n, limits(*full, "  ↻ ", n)) for n in (12, 10, 8, 6)]
+                   + [(n, limits(*tight, " ↻ ", n, slim)) for n in (6, 4, 3, 0)])
+        size, line3 = next((o for o in options if width(o[1]) <= limit), options[-1])
+        detail = [(SOFT, "  " + amount[0][1]), (LABEL, " tokens")] if amount else []
+        cost = [sep, (LABEL, "Costo  "), (SOFT, money)]
+        elapsed = [sep, (LABEL, "Sesión  "), (SOFT, lasted)]
+        bar = max(size, 6)  # la barra de contexto mide lo mismo que las de los límites
+        return (first_fit([head(folder, True, changes), head(short, True, changes),
+                           head(short, True, brief), head(short, False, brief)], limit),
+                first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra for n, extra in (
+                    (bar, detail + cost + elapsed), (bar, detail[:1] + cost + elapsed), (bar, cost + elapsed),
+                    (bar, cost), (0, cost), (0, []))], limit),
+                render(line3, limit))
+
+    def table():
+        """Tabla de dos paneles que ocupa todo el ancho, o None si no cabe. Cada panel tiene tres
+        columnas alineadas: etiqueta, principal (barra y porcentaje, o un dato) y detalles."""
+        twig = [(LABEL, "Rama "), (BRANCH, branch)]
+        effort_cell = [[(LABEL, "Esfuerzo "), (SOFT, effort)], [(SOFT, effort)]]
+        tokens_cell = [amount + [(LABEL, " tokens")], amount] if amount else [[]]
+        session_cell = [[(LABEL, "Sesión "), (SOFT, lasted)], [(SOFT, lasted)]]
+        fixed = 10 + 6 + 2 + 5 + 9 + 6 + 2  # etiquetas, porcentajes, separaciones y divisor
+
+        def layouts():
+            """Repartos posibles del ancho, del más completo al más breve. Cada columna de
+            detalles reserva lo que ocupa su dato más largo y las barras se llevan el resto."""
+            for level in (2, 1, 0):
+                side5, keep5 = reset_cell(p5, r5, False, level)
+                side7, keep7 = reset_cell(p7, r7, True, level)
+                wide1 = max(keep5, min(width(effort_cell[0 if level else 1]), 24), 11 if level else 4)
+                base = max(keep7, 18 if level else 11)  # cabe la duración más larga de la sesión
+                # Si sobra sitio, los detalles se ensanchan para que quepa el estado de la rama
+                for tree in ([twig + changes, twig + brief] if branch and level else []) + [[]]:
+                    wide2 = max(base, width(tree))
+                    bar, spare = divmod(limit - fixed - wide1 - wide2, 2)  # las tres barras miden lo mismo
+                    if bar >= (8, 10, 12)[level] and (wide2 == base or width([(FOLDER, short)]) <= bar + 6):
+                        yield bar, bar + 6, wide1, wide2 + spare, side5, side7
+
+        layout = next(layouts(), None)
+        if layout is None:
+            return None
+        bar, main, wide1, wide2, side5, side7 = layout
+        branch_cell = [twig + changes, twig + brief, twig[1:] + brief,
+                       [(BRANCH, s) for _, s in trim(twig[1:], wide2 - width(brief))] + brief] if branch else []
+        rows = (
+            ("Modelo", pair([[(BOLD + MODEL, model)]], effort_cell, main, wide1),
+             "Carpeta", pair([[(FOLDER, folder)], [(FOLDER, short)]], branch_cell, main, wide2)),
+            ("Contexto", render(gauge(ctx, bar), main) + "  " + fit(tokens_cell, wide1),
+             "Costo", pair([[(SOFT, money)]], session_cell, main, wide2)),
+            ("5 horas", render(gauge(p5, bar), main) + "  " + fit(side5, wide1),
+             "Semana", render(gauge(p7, bar), main) + "  " + fit(side7, wide2)),
+        )
+        return [f"{LABEL}{a:<10}{RESET}{one}{render([sep], 5)}{LABEL}{b:<9}{RESET}{two}".rstrip()
+                for a, one, b, two in rows]
+
+    for art, line in zip(clawd, roomy and table() or compact()):
+        print(art + line)
 
 
 main()
