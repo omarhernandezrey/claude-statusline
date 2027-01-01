@@ -13,7 +13,7 @@ español y Clawd animado a la izquierda.
 - **Línea 2:** contexto usado (barra, porcentaje y tokens), costo y duración de la sesión.
 - **Línea 3:** límite de 5 horas y límite semanal, con la hora en que se reinician.
 - Datos reales: solo usa el JSON que Claude Code le pasa. Sin llamadas de red ni estimaciones.
-- Verde por debajo de 50 %, amarillo de 50 a 79 %, rojo desde 80 %; «—» si un dato aún no llegó.
+- Verde por debajo de 60 %, amarillo de 60 a 84 %, rojo desde 85 %; «—» si un dato aún no llegó.
 - Se adapta al ancho de la terminal. Clawd aparece desde 90 columnas y, con unas pocas más, la
   tabla de dos paneles.
 

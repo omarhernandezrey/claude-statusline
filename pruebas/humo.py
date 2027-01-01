@@ -29,7 +29,7 @@ def example(name, ctx, limits):
 
 EXAMPLES = {
     "uso bajo": (example("bajo", 12, ((23.5, 7200), (41.2, 300000))), ("12 %", "23 %", "41 %")),
-    "uso alto (más de 80 %)": (example("alto", 85, ((91, 7200), (79.9, 300000))), ("85 %", "91 %", "79 %")),
+    "uso alto (85 % o más)": (example("alto", 85, ((91, 7200), (79.9, 300000))), ("85 %", "91 %", "79 %")),
     "sin rate_limits": (example("sin", None, None), ("—",)),
 }
 

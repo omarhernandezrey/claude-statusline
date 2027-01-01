@@ -63,9 +63,9 @@ for cols in (160, 130, 100, 80, 60):
         for label in ("Modelo", "Contexto", "5 h"):
             C.ok(label in text or cols < 80, f"{name} a {cols}: falta la etiqueta {label}", lines)
 
-# 2. Colores por uso: verde por debajo de 50, amarillo de 50 a 79, rojo desde 80
+# 2. Colores por uso: verde por debajo de 60, amarillo de 60 a 84, rojo desde 85
 names = {"114": "verde", "221": "amarillo", "203": "rojo"}
-for pct, color in ((0.5, "verde"), (49.9, "verde"), (50, "amarillo"), (79.9, "amarillo"), (80, "rojo"), (100, "rojo")):
+for pct, color in ((0.5, "verde"), (59.9, "verde"), (60, "amarillo"), (84.9, "amarillo"), (85, "rojo"), (100, "rojo")):
     got = {names[m] for m in re.findall(r"\x1b\[38;5;(114|221|203)m", run.raw(fresh("c", REPO, ctx=pct), 80))}
     C.ok(got == {color}, f"{pct} % debe salir en {color}", got)
 

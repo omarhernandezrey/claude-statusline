@@ -187,7 +187,7 @@ def gauge(pct, size):
     if pct is None:
         return [(TRACK, "─" * size + " " * bool(size)), (LABEL, f"{NA:>3}  ")]
     shown = max(0, int(pct + 1e-6))  # truncado: color y número siempre coinciden
-    color = GREEN if shown < 50 else YELLOW if shown < 80 else RED
+    color = GREEN if shown < 60 else YELLOW if shown < 85 else RED
     half = max(0, min(size * 2, round(size * 2 * pct / 100)))  # precisión de media celda
     if pct > 0 and size:
         half = max(1, half)
@@ -498,7 +498,7 @@ def main(data):
     clawd, roomy = ["", "", ""], limit - WIDE - 2 >= CLAWD_MIN
     if roomy:
         limit -= WIDE + 2
-        clawd = clawd_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 80, int(time.time()))
+        clawd = clawd_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 85, int(time.time()))
     # Línea 1
     model = text(get(data, "model", "display_name")) or NA
     level = text(get(data, "effort", "level"))

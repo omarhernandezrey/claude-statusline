@@ -91,13 +91,13 @@ abrir una sesión nueva.
 - **Línea 3:** límite de 5 horas y límite semanal (barra, porcentaje y cuándo se reinicia).
 - Solo usa el JSON que Claude Code envía por la entrada estándar. Sin llamadas de red ni
   estimaciones: es el uso real.
-- Colores por uso: verde por debajo de 50 %, amarillo de 50 a 79 %, rojo desde 80 %.
+- Colores por uso: verde por debajo de 60 %, amarillo de 60 a 84 %, rojo desde 85 %.
 - Si un dato aún no llegó muestra «—», nunca un 0 inventado.
 - Se ajusta al ancho (`COLUMNS`) dejando 4 columnas libres. Con 90 columnas o más aparece
   Clawd; con unas pocas más, la tabla de dos paneles; por debajo, una disposición compacta.
 - La rama de git se guarda en caché por sesión; git nunca frena el dibujo.
 - Clawd: forma y colores oficiales, 18 escenas, un cuadro por segundo
-  (`refreshInterval: 1`); se pone en alerta cuando algún medidor llega al 80 %.
+  (`refreshInterval: 1`); se pone en alerta cuando algún medidor llega al 85 %.
 
 ## Refuerzos del propio script
 
