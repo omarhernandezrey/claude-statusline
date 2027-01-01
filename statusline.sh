@@ -11,7 +11,7 @@ LABEL, TRACK, SOFT, MODEL, FOLDER, BRANCH, GREEN, YELLOW, RED = (
 DAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 NA = "—"
 EFFORT = {"low": "bajo", "medium": "medio", "high": "alto", "xhigh": "muy alto", "max": "máximo"}
-BRANCH_TTL = 30  # segundos; un cambio en .git/HEAD invalida antes
+GIT_TTL = 10  # segundos; un cambio en HEAD o en el índice invalida antes
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -71,14 +71,16 @@ def first_fit(variants, limit):
 
 
 def git(cwd, *args):
+    """Salida de git, o None si falla o tarda demasiado."""
     try:
         r = subprocess.run(
-            ["git", "-C", cwd, *args], capture_output=True, text=True, timeout=2,
+            ["git", "-c", "core.fsmonitor=false", "-C", cwd, *args], capture_output=True,
+            encoding="utf-8", errors="replace", timeout=2, stdin=subprocess.DEVNULL,
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
-        return r.stdout.strip() if r.returncode == 0 else ""
+        return r.stdout.rstrip("\n") if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
-        return ""
+        return None
 
 
 def mtime(path):
@@ -88,7 +90,8 @@ def mtime(path):
         return None
 
 
-def branch_for(cwd, session):
+def git_info(cwd, session):
+    """(rama, archivos sin confirmar); rama vacía si no hay repo."""
     # XDG_RUNTIME_DIR es privado y se vacía al reiniciar: no acumula archivos.
     base = os.environ.get("XDG_RUNTIME_DIR", "")
     if not os.access(base, os.W_OK):
@@ -100,29 +103,34 @@ def branch_for(cwd, session):
         try:
             with open(path, encoding="utf-8") as f:
                 c = json.load(f)
-            if (c["cwd"] == cwd and 0 <= now - c["ts"] < BRANCH_TTL
-                    and c["mtime"] == mtime(c["head"])):
-                return c["branch"]
+            if (c["cwd"] == cwd and 0 <= now - c["ts"] < c["ttl"]
+                    and c["stamps"] == [mtime(f) for f in c["files"]]):
+                return c["branch"], c["dirty"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    head = git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "HEAD")
-    stamp = mtime(head)
-    branch = ""
-    if head:
-        branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD")
+    files = (git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "HEAD",
+                 "--git-path", "index") or "").splitlines()
+    stamps = [mtime(f) for f in files]
+    branch, dirty = "", None
+    if files:
+        branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD") or ""
         if not branch:
             sha = git(cwd, "rev-parse", "--short", "HEAD")
             branch = f"({sha})" if sha else ""
+        status = git(cwd, "status", "--porcelain", "--untracked-files=all")
+        dirty = None if status is None else len(status.splitlines())
+    ttl = max(GIT_TTL, 20 * (time.time() - now))  # repos lentos: se consulta menos
     if session:
         try:
             os.makedirs(folder, mode=0o700, exist_ok=True)
             tmp = f"{path}.{os.getpid()}"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"cwd": cwd, "ts": now, "head": head, "mtime": stamp, "branch": branch}, f)
+                json.dump({"cwd": cwd, "ts": now, "ttl": ttl, "files": files, "stamps": stamps,
+                           "branch": branch, "dirty": dirty}, f)
             os.replace(tmp, path)
         except OSError:
             pass
-    return branch
+    return branch, dirty
 
 
 def gauge(pct, size):
@@ -198,7 +206,8 @@ def main():
     raw_cwd = get(data, "workspace", "current_dir") or get(data, "cwd")
     raw_cwd = raw_cwd if isinstance(raw_cwd, str) else ""
     session = get(data, "session_id")
-    branch = text(branch_for(raw_cwd, session if isinstance(session, str) else "")) if raw_cwd else ""
+    branch, dirty = git_info(raw_cwd, session if isinstance(session, str) else "") if raw_cwd else ("", None)
+    branch = text(branch)
     home = os.path.expanduser("~")
     folder = raw_cwd
     if folder == home or folder.startswith(home + "/"):
@@ -206,12 +215,17 @@ def main():
     folder = text(folder) or NA
     short = folder.rstrip("/").rsplit("/", 1)[-1] or folder
 
-    def head(path, labels):
+    count = NA if dirty is None else str(dirty)
+    changes = [(LABEL, "  todo confirmado")] if dirty == 0 else [(SOFT, f"  {count}"), (LABEL, " sin confirmar")]
+    brief = [] if dirty == 0 else [(SOFT, f" ±{count}")]
+
+    def head(path, labels, state):
         a, e, b, c = ("Modelo    ", "Esfuerzo ", "Carpeta ", "Rama ") if labels else ("", "", "", "")
         line = [(LABEL, a), (BOLD + MODEL, model), sep, (LABEL, e), (SOFT, effort), sep, (LABEL, b), (FOLDER, path)]
-        return line + [sep, (LABEL, c), (BRANCH, branch)] if branch else line
+        return line + [sep, (LABEL, c), (BRANCH, branch)] + state if branch else line
 
-    print(first_fit([head(folder, True), head(short, True), head(short, False)], limit))
+    print(first_fit([head(folder, True, changes), head(short, True, changes),
+                     head(short, True, brief), head(short, False, brief)], limit))
 
     # Línea 3: se calcula antes para que la barra de contexto mida lo mismo
     p5, r5 = limit_data(data, "five_hour")
