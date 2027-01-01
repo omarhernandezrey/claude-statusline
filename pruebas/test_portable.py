@@ -301,6 +301,32 @@ def remote_copy():
     C.ok("no pude actualizar la copia remota" in a.guard()[1], "remoto caído otra vez: se vuelve a contar")
 
 
+def public_remote():
+    """Un repositorio de GitHub que cualquiera puede leer: no se sube nada. GitHub se imita con
+    una carpeta local (STATUSLINE_GITHUB), así que la prueba no usa la red."""
+    hub = os.path.join(W, "github")
+    public = os.path.join(hub, "ejemplo", "publico.git")
+    os.makedirs(os.path.dirname(public))
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", public], check=True)
+    a = World("remoto-publico")
+    a.run("instalar.sh")
+    fake = {"STATUSLINE_GITHUB": f"file://{hub}"}
+    probe = lambda url: subprocess.run(
+        ["bash", "-c", 'KIT=$1; . "$KIT/herramientas/comun.sh"; remoto_publico "$2"', "-", a.kit, url],
+        env={**a.env, **fake}, capture_output=True, text=True).returncode
+    C.ok(probe("git@github.com:ejemplo/publico.git") == 0 and probe("https://github.com/ejemplo/publico") == 0
+         and probe("ssh://git@github.com/ejemplo/publico.git") == 0, "remoto público: se reconoce en sus tres formas de dirección")
+    C.ok(probe("git@github.com:ejemplo/privado.git") != 0 and probe("/una/ruta/local.git") != 0
+         and probe("git@otro-servidor.example:ejemplo/publico.git") != 0, "remoto privado, inexistente o de otro sitio: no se da por público")
+    git(a.kit, "remote", "add", "origin", "git@github.com:ejemplo/publico.git")
+    code, out, err = a.run("respaldar.sh", env=fake)
+    refs = subprocess.run(["git", "-C", public, "for-each-ref"], capture_output=True, text=True).stdout
+    C.ok(code == 0 and "es público y no subo nada ahí" in out and refs == "", "remoto público: respaldar no sube nada y lo dice",
+         out + err + refs)
+    code, out, err = a.run("verificar.sh", env=fake)
+    C.ok(code == 0 and "[AVISO] la copia remota no está al día" in out, "remoto público: verificar avisa", out + err)
+
+
 def same_source(a, first, b):
     refusing(a, first)  # antes de que el origen cambie de versión
     updating(a, first, b)
@@ -308,8 +334,8 @@ def same_source(a, first, b):
 
 a, first = preparing()
 b = installing(a, first)
-with ThreadPoolExecutor(2) as pool:
-    jobs = [pool.submit(same_source, a, first, b), pool.submit(remote_copy)]
+with ThreadPoolExecutor(3) as pool:
+    jobs = [pool.submit(same_source, a, first, b), pool.submit(remote_copy), pool.submit(public_remote)]
     for job in jobs:
         try:
             job.result()

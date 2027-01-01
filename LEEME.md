@@ -137,6 +137,8 @@ Si esta carpeta tiene un repositorio remoto (`origin`), `./respaldar.sh`, `./ins
 el vigilante suben ahí cada versión nueva, sin hacer preguntas y sin pisar nunca lo que haya
 en el remoto. Es la única copia que sobrevive a la pérdida del equipo.
 
+- Si el repositorio es de GitHub y es público, no se sube nada y se avisa: está pensado para
+  uno privado. (`STATUSLINE_REMOTO_PUBLICO=1` lo permite si de verdad lo quieres público.)
 - Si otro equipo subió una versión, este lo dice y `./actualizar.sh` la trae y la instala.
 - Nada se descarga ni se instala solo: traer versiones es siempre una orden tuya.
 - Para dejar de subir: `git remote remove origin`, o define `STATUSLINE_SIN_REMOTO`.

@@ -23,7 +23,7 @@ Hay dos vías. Usa la primera que funcione.
 
 **Vía A: mi repositorio privado.** `{{REMOTO}}`
 
-Comprueba si este equipo tiene acceso, sin que se pidan contraseñas: `GIT_TERMINAL_PROMPT=0 git ls-remote {{REMOTO}}`. Si responde, clónalo en `~/personalProjects/claude-statusline` (si esa carpeta ya existe, no la pises: dime qué contiene) y ejecuta dentro `./instalar.sh`. La carpeta queda enlazada al repositorio: `./respaldar.sh` sube ahí las versiones nuevas de este equipo y `./actualizar.sh` trae las del otro. Si no hay acceso, no configures credenciales por tu cuenta: usa la vía B o pregúntame.
+Comprueba si este equipo tiene acceso, sin que se pidan contraseñas: `GIT_TERMINAL_PROMPT=0 git ls-remote {{REMOTO}}`. Si responde, clónalo en `~/personalProjects/claude-statusline` (si esa carpeta ya existe, no la pises: dime qué contiene) y ejecuta dentro `./instalar.sh`. La carpeta queda enlazada al repositorio: `./respaldar.sh` sube ahí las versiones nuevas de este equipo y `./actualizar.sh` trae las del otro. Si no hay acceso, no configures credenciales por tu cuenta: usa la vía B o pregúntame. Si responde pero no lista ninguna rama, es que mi otro equipo todavía no ha subido nada: usa la vía B.
 
 **Vía B: el archivo portátil.** `{{ARCHIVO}}`, un instalador de un solo archivo que generé en mi otro equipo. Lleva dentro la carpeta completa con su historial y no usa la red.
 <!--/remoto-->
@@ -36,19 +36,19 @@ Del archivo `{{ARCHIVO}}`, un instalador de un solo archivo que generé en mi ot
 2. Comprueba que llegó intacto. `sha256sum` del archivo debe dar:
    `{{HUELLA_ARCHIVO}}`
    Si no coincide, no lo ejecutes: mira si algo le cambió los saltos de línea por el camino (`grep -c $'\r' <archivo>`) y dímelo.
-3. Revísalo antes de ejecutarlo. Lee solo su cabecera y su lógica, hasta la línea `__CARGA__` (lo que sigue es la carga en base64: no la leas ni la imprimas). Después ejecuta `bash <archivo> --verificar`, que no instala nada. Si quieres ver el contenido antes de instalar, `bash <archivo> --extraer <carpeta nueva>` lo deja en una carpeta aparte.
+3. Revísalo antes de ejecutarlo. Lee solo su cabecera y su lógica: `sed '/^__CARGA__$/q' <archivo>` imprime justo esa parte (incluye una copia de estas instrucciones). Lo que sigue a esa línea es la carga en base64: no la leas ni la imprimas. Después ejecuta `bash <archivo> --verificar`, que no instala nada. Si quieres ver el contenido antes de instalar, `bash <archivo> --extraer <carpeta nueva>` lo deja en una carpeta aparte.
 <!--/suelto-->
 <!--dentro-->
-Es el mismo archivo que ha impreso estas instrucciones. Antes de instalar, lee su cabecera y su lógica, hasta la línea `__CARGA__` (lo que sigue es la carga en base64: no la leas ni la imprimas), y ejecuta `bash <archivo> --verificar`, que comprueba que llegó entero y no instala nada. Si quieres ver el contenido antes de instalar, `bash <archivo> --extraer <carpeta nueva>` lo deja en una carpeta aparte.
+Es el mismo archivo que ha impreso estas instrucciones. Antes de instalar, lee su cabecera y su lógica: `sed '/^__CARGA__$/q' <archivo>` imprime justo esa parte. Lo que sigue a esa línea es la carga en base64: no la leas ni la imprimas. Después ejecuta `bash <archivo> --verificar`, que comprueba que llegó entero y no instala nada. Si quieres ver el contenido antes de instalar, `bash <archivo> --extraer <carpeta nueva>` lo deja en una carpeta aparte.
 <!--/dentro-->
 
 ## Antes de instalar, revisa este equipo
 
-Dime lo que encuentres antes de cambiar nada:
+Hazlo sin cambiar nada y cuéntamelo en pocas líneas. Después continúa sin esperar mi respuesta, salvo en los dos casos en que te pido parar.
 
-- **Programas:** `python3` 3.9 o posterior (en el otro equipo, {{PYTHON}}), `git`, `bash`, `sha256sum`, `base64`, `flock` y `setsid`. Si falta alguno, no lo instales por tu cuenta: dime cuál y espera.
-- **Claude Code:** `claude --version` (en el otro equipo, {{CLAUDE}}). Si aquí es bastante más antigua, avísame; no la actualices sin preguntar.
-- **Lo que ya exista:** `~/.claude/statusline.sh`, la clave `statusLine` y los hooks `SessionStart` de `~/.claude/settings.json`, y la carpeta `~/personalProjects/claude-statusline`. El instalador no borra nada (guarda copia de lo que reemplaza y de `settings.json`), pero si ya hay otro status line quiero saberlo antes de que lo sustituyas.
+- **Programas:** `python3` 3.9 o posterior (en el otro equipo, {{PYTHON}}), `git`, `bash`, `sha256sum`, `base64`, `flock` y `setsid`. Si falta alguno, para: dime cuál y no lo instales por tu cuenta.
+- **Lo que ya exista:** `~/.claude/statusline.sh`, la clave `statusLine` y los hooks `SessionStart` de `~/.claude/settings.json`, y la carpeta `~/personalProjects/claude-statusline`. Si ya hay otro status line (un `statusline.sh` distinto o una clave `statusLine` que ejecute otra cosa), para y enséñame qué hay antes de sustituirlo. El instalador no borra nada: guarda copia de lo que reemplaza y de `settings.json`.
+- **Claude Code:** `claude --version` (en el otro equipo, {{CLAUDE}}). Si aquí es bastante más antigua, avísame; no la actualices.
 - **Mi terminal:** qué emulador es y cuántas columnas tiene de verdad. Tus órdenes no se ejecutan en una terminal, así que léelo del terminal del proceso de Claude Code (por ejemplo, `stty -F /dev/pts/N size`).
 
 ## Instalar
@@ -90,7 +90,7 @@ Si en esta sesión tienes memoria persistente, guarda dos notas para las próxim
 
 ## Reglas
 
-- No instales ni actualices nada sin preguntarme.
+- No instales ni actualices nada sin preguntarme, y no uses `sudo`: nada de esto lo necesita.
 - No borres nada. Antes de sobrescribir algo que no creaste tú, mira qué contiene y pregúntame.
 - No descargues nada de internet para esto ni subas nada a ningún servicio<!--remoto-->, salvo usar mi repositorio privado de la vía A<!--/remoto-->.
 - En `settings.json`, solo la clave `statusLine` y el hook del vigilante. Todo lo demás queda como estaba.

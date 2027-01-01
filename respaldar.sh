@@ -124,6 +124,7 @@ elif con_historial; then
             no0) decir "Copia remota: al día ($(sin_clave "$url"))" ;;
             si0) decir "Copia remota: actualizada ($(sin_clave "$url"))" ;;
             si2) copias+=("la copia remota tiene versiones que este equipo no tiene: $KIT/actualizar.sh las trae") ;;
+            si3) copias+=("el repositorio remoto ($(sin_clave "$url")) es público y no subo nada ahí: hazlo privado, o define STATUSLINE_REMOTO_PUBLICO=1 si lo quieres así") ;;
             *) copias+=("no pude actualizar la copia remota ($(sin_clave "$url")): sin conexión, sin permiso o el repositorio no existe") ;;
         esac
     fi

@@ -117,11 +117,29 @@ git_callado() {
         timeout 60 git -C "$KIT" "$@"
 }
 
+# ¿Cualquiera puede leer ese repositorio sin identificarse? Solo se sabe comprobar en GitHub;
+# las demás direcciones se dan por privadas. Pregunta sin credenciales y sin la configuración
+# de git del usuario, para que nada convierta la consulta en una identificada.
+remoto_publico() {
+    local ruta
+    case $1 in
+        git@github.com:*) ruta=${1#git@github.com:} ;;
+        ssh://git@github.com/*) ruta=${1#ssh://git@github.com/} ;;
+        https://github.com/*) ruta=${1#https://github.com/} ;;
+        *) return 1 ;;
+    esac
+    (cd / && LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GCM_INTERACTIVE=never \
+        timeout 20 git -c credential.helper= ls-remote "${STATUSLINE_GITHUB:-https://github.com}/${ruta%.git}.git" > /dev/null 2>&1)
+}
+
 # Sube la rama actual al remoto. Devuelve 0 si quedó al día, 2 si el remoto tiene versiones
-# que aquí faltan (nunca se pisan) y 1 si no se pudo: sin red, sin permiso o no existe.
+# que aquí faltan (nunca se pisan), 3 si el remoto es público (no se sube nada, salvo que
+# STATUSLINE_REMOTO_PUBLICO lo permita) y 1 si no se pudo: sin red, sin permiso o no existe.
 subir() {
     local rama salida
     rama=$(rama_kit) || return 1
+    if [ -z "${STATUSLINE_REMOTO_PUBLICO:-}" ] && remoto_publico "$(remoto)"; then return 3; fi
     if salida=$(git_callado push -q origin "HEAD:refs/heads/$rama" 2>&1); then return 0; fi
     case $salida in *rejected* | *"fetch first"* | *non-fast-forward*) return 2 ;; esac
     return 1
