@@ -14,6 +14,7 @@ español y Clawd animado a la izquierda.
 - **Línea 3:** límite de 5 horas y límite semanal, con la hora en que se reinician.
 - Datos reales: solo usa el JSON que Claude Code le pasa. Sin llamadas de red ni estimaciones.
 - Verde por debajo de 60 %, amarillo de 60 a 84 %, rojo desde 85 %; «—» si un dato aún no llegó.
+- Guarda los límites de uso (solo números, sin rutas ni sesiones) en `~/.local/state/claude-limites/limites.json`, para que un widget de escritorio los lea.
 - Se adapta al ancho de la terminal. Clawd aparece desde 90 columnas y, con unas pocas más, la
   tabla de dos paneles.
 

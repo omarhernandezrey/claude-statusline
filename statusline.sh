@@ -7,6 +7,11 @@ command -v python3 >/dev/null 2>&1 || { echo "Status line: falta python3"; exit 
 exec python3 -I -S -c '
 import hashlib, json, math, os, subprocess, sys, time, unicodedata
 
+try:
+    import fcntl
+except ImportError:  # sin fcntl (no es Linux ni macOS) no se guardan los límites, pero la barra sigue
+    fcntl = None
+
 RESET, BOLD = "\x1b[0m", "\x1b[1m"
 # Paleta de 256 colores: tonos suaves, legibles en fondos oscuros.
 LABEL, TRACK, SOFT, MODEL, FOLDER, BRANCH, GREEN, YELLOW, RED = (
@@ -634,6 +639,151 @@ def rescue(data, error):
         pass
 
 
+# Límites de uso para el widget de escritorio: se guardan solo números en
+# ${XDG_STATE_HOME:-~/.local/state}/claude-limites/limites.json. Corre después de pintar la barra
+# y jamás imprime ni falla de forma visible.
+LIMIT_KEYS = ("five_hour", "seven_day")
+LIMIT_SAME = 120  # s: dos resets_at así de cercanos son la misma ventana
+LIMIT_STEP = 30  # s: lo que debe avanzar observed_at para reescribir sin otro cambio
+LIMIT_HORIZON = {"five_hour": 5 * 3600 + 600, "seven_day": 7 * 86400 + 3600}  # s: un resets_at más lejano es absurdo
+
+
+def limits_folder():
+    base = os.environ.get("XDG_STATE_HOME", "")
+    if not os.path.isabs(base):  # según el estándar XDG, una ruta relativa se ignora
+        base = os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "claude-limites")
+
+
+def limit_window(raw, seen=None):
+    """Una ventana con sus tres números válidos, o None. Sin seen, observed_at sale de raw."""
+    pct, reset = number(get(raw, "used_percentage")), number(get(raw, "resets_at"))
+    seen = number(get(raw, "observed_at") if seen is None else seen)
+    if pct is None or reset is None or seen is None:
+        return None
+    return {"used_percentage": float(min(100.0, max(0.0, pct))), "resets_at": reset, "observed_at": float(seen)}
+
+
+def load_limits(path, now):
+    """Lo guardado; un archivo ausente, ilegible o de otra versión vale vacío. Una ventana con un
+    resets_at fuera del horizonte (archivo envenenado) se descarta y marca el archivo como sucio;
+    las ya vencidas se conservan, porque el widget las usa para mostrar el reinicio."""
+    try:
+        with open(path, "rb") as f:
+            raw = json.loads(f.read(65536))
+        if get(raw, "version") != 1:
+            return {}
+        found = {key: limit_window(get(raw, key)) for key in LIMIT_KEYS}
+    except Exception:
+        return {}
+    out = {}
+    for key, w in found.items():
+        if w and w["resets_at"] <= now + LIMIT_HORIZON[key]:
+            out[key] = w
+        elif get(raw, key) is not None:
+            out["dirty"] = True
+    return out
+
+
+def merge_limits(old, new, now):
+    """Por ventana, el dato más reciente. Dentro de una misma ventana el uso nunca baja; una
+    ventana posterior gana, y un reinicio adelantado gana si se observó después."""
+    out = {}
+    for key in LIMIT_KEYS:
+        o, n = old.get(key), new.get(key)
+        pick = o if n is None else n
+        if n is not None and o is not None and o["resets_at"] > now:
+            if abs(n["resets_at"] - o["resets_at"]) <= LIMIT_SAME:  # la misma ventana
+                if n["used_percentage"] >= o["used_percentage"]:
+                    # se conserva el resets_at guardado: así no hay deriva
+                    pick = dict(n, resets_at=o["resets_at"], observed_at=max(n["observed_at"], o["observed_at"]))
+                else:
+                    pick = o
+            elif not (n["resets_at"] > o["resets_at"] + LIMIT_SAME
+                      or n["observed_at"] >= o["observed_at"] + LIMIT_STEP):
+                pick = o
+        if pick is not None:
+            out[key] = pick
+    return out
+
+
+def limits_changed(old, merged):
+    if old.get("dirty"):
+        return True
+    for key in LIMIT_KEYS:
+        o, m = old.get(key), merged.get(key)
+        if (o is None) != (m is None):
+            return True
+        if o is not None and (o["used_percentage"] != m["used_percentage"] or o["resets_at"] != m["resets_at"]
+                              or m["observed_at"] - o["observed_at"] >= LIMIT_STEP):
+            return True
+    return False
+
+
+def write_limits(target, merged, now):
+    """Escritura atómica: archivo temporal en la misma carpeta y rename. Si matan el proceso queda
+    el archivo anterior entero (sin fsync: el widget trata un archivo corrupto como sin datos). El
+    temporal tiene nombre fijo y solo se usa con el candado tomado, así que no se acumulan restos."""
+    body = (json.dumps({"version": 1, **merged, "written_at": now}, separators=(",", ":")) + "\n").encode()
+    tmp = target + ".tmp"
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "wb") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(body)
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def save_limits(data):
+    limits = get(data, "rate_limits")
+    path = get(data, "transcript_path")
+    if fcntl is None or not isinstance(limits, dict) or not isinstance(path, str) or not path:
+        return
+    info = os.stat(path)
+    if (info.st_mode & 0o170000) != 0o100000:  # debe ser un archivo regular
+        return
+    now = time.time()
+    seen = min(info.st_mtime, now)  # cuándo se supo el dato: la última actividad de la sesión
+    new = {}
+    for key in LIMIT_KEYS:
+        window = limit_window(get(limits, key), seen)
+        # una ventana vencida, o con un resets_at absurdo (p. ej. en milisegundos), no se guarda
+        if window and now < window["resets_at"] <= now + LIMIT_HORIZON[key]:
+            new[key] = window
+    if not new:
+        return
+    folder = limits_folder()
+    target = os.path.join(folder, "limites.json")
+    old = load_limits(target, now)
+    merged = merge_limits(old, new, now)
+    if not limits_changed(old, merged):
+        return
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    if os.stat(folder).st_mode & 0o077:
+        os.chmod(folder, 0o700)
+    lock = os.open(os.path.join(folder, "limites.lock"), os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        for attempt in range(3):
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if attempt == 2:
+                    return  # otra barra está escribiendo: este ciclo se omite
+                time.sleep(0.01)
+        old = load_limits(target, now)  # ya con el candado: se relee por si otra barra escribió
+        merged = merge_limits(old, new, now)
+        if limits_changed(old, merged):
+            write_limits(target, merged, now)
+    finally:
+        os.close(lock)
+
+
 data = {}
 try:
     data = read_input()
@@ -644,4 +794,8 @@ except BrokenPipeError:
     os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 except Exception as error:
     rescue(data, error)
+try:
+    save_limits(data)
+except Exception:
+    pass
 '

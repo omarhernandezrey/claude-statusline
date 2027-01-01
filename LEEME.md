@@ -19,6 +19,16 @@ líneas con etiquetas en español y Clawd animado a la izquierda.
 | Copia externa, en otro disco | En WSL, `claude-statusline-respaldo` en tu carpeta de usuario de Windows. En otros equipos, la ruta que elijas (ver «La copia externa»). |
 | Copia remota, fuera del equipo | El repositorio de GitHub de esta carpeta (`git remote get-url origin`). Es público. |
 
+## Límites para el widget de escritorio
+
+Además de pintar la barra, el script guarda los límites de uso (5 horas y semana) en
+`${XDG_STATE_HOME:-~/.local/state}/claude-limites/limites.json` (carpeta 0700, archivo 0600), para
+que un widget los lea. Contiene solo números: por ventana `used_percentage`, `resets_at` y
+`observed_at`, más `version` y `written_at`; ni rutas, ni sesión, ni carpeta de trabajo. Con varias
+sesiones abiertas se queda con el dato más reciente de cada ventana. Solo escribe si la sesión trae
+`transcript_path` (de ahí sale `observed_at`), y lo hace de forma atómica y sin tocar la salida de la barra.
+Si hay varias cuentas de Claude en el mismo equipo, comparten este archivo.
+
 ## Los tres comandos
 
 | Comando | Para qué |
@@ -117,10 +127,11 @@ abrir una sesión nueva.
 | `pruebas/test_lineas.py` | Contenido, colores, anchos de 20 a 261 columnas, caché de git, entradas raras y refuerzos. |
 | `pruebas/test_tabla.py` | La tabla: columnas alineadas, barras iguales y uso del ancho, de 90 a 260 columnas. |
 | `pruebas/test_clawd.py` | La forma, los colores y todos los cuadros de Clawd. |
+| `pruebas/test_limites.py` | El archivo de límites para el widget: permisos, esquema, reglas de fusión, umbral de 30 s, 20 procesos a la vez, muertes con SIGKILL y salida idéntica a la versión sin guardado. |
 | `pruebas/test_kit.py` | `instalar`, `respaldar`, `verificar` y el vigilante, en un entorno aislado que no toca la instalación real. |
 | `pruebas/test_portable.py` | `portar`, el instalador portátil, `actualizar` y la copia remota, con equipos y repositorio de mentira. |
 
-`pruebas/ejecutar.sh` las lanza todas a la vez. Trabajan en la carpeta temporal del usuario
+`pruebas/ejecutar.sh` las lanza todas a la vez (con un `XDG_STATE_HOME` temporal) y comprueba que el archivo real de límites no cambie. Trabajan en la carpeta temporal del usuario
 (`$XDG_RUNTIME_DIR/claude-statusline-pruebas`), que el sistema vacía al reiniciar.
 
 `herramientas/termpng.py ejemplos salida.png` dibuja los tres ejemplos en una imagen, para
