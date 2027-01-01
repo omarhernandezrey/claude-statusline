@@ -163,13 +163,14 @@ def reset_label(epoch, weekly):
     return f"{day} {clock}"
 
 
-def remaining(epoch):
-    if epoch is None:
-        return ""
-    minutes = max(1, math.ceil((epoch - time.time()) / 60))
+def span(minutes):
     d, h, m = minutes // 1440, minutes // 60 % 24, minutes % 60
     parts = [(d, "d"), (h, "h")] if d else [(h, "h"), (m, "min")]
-    return " (en " + " ".join(f"{n} {u}" for n, u in parts if n) + ")"
+    return " ".join(f"{n} {u}" for n, u in parts if n) or "<1 min"
+
+
+def remaining(epoch):
+    return "" if epoch is None else f" (en {span(max(1, math.ceil((epoch - time.time()) / 60)))})"
 
 
 def tokens(n):
@@ -259,9 +260,12 @@ def main():
     usd = number(get(data, "cost", "total_cost_usd"))
     money = NA if usd is None else "US$ " + f"{usd:.2f}".replace(".", ",")
     cost = [sep, (LABEL, "Costo  "), (SOFT, money)]
+    ms = number(get(data, "cost", "total_duration_ms"))
+    elapsed = [sep, (LABEL, "Sesión  "), (SOFT, NA if ms is None else span(max(0, int(ms // 60000))))]
     bar = max(size, 6)
-    print(first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra
-                     for n, extra in ((bar, detail + cost), (bar, cost), (0, cost), (0, []))], limit))
+    print(first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra for n, extra in (
+        (bar, detail + cost + elapsed), (bar, detail[:1] + cost + elapsed), (bar, cost + elapsed),
+        (bar, cost), (0, cost), (0, []))], limit))
     print(render(line3, limit))
 
 
