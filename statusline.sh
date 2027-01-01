@@ -127,14 +127,14 @@ def branch_for(cwd, session):
 
 def gauge(pct, size):
     if pct is None:
-        return [(TRACK, "━" * size + " " * bool(size)), (LABEL, f"{NA:>3}  ")]
+        return [(TRACK, "─" * size + " " * bool(size)), (LABEL, f"{NA:>3}  ")]
     shown = max(0, int(pct + 1e-6))  # truncado: color y número siempre coinciden
     color = GREEN if shown < 50 else YELLOW if shown < 80 else RED
     half = max(0, min(size * 2, round(size * 2 * pct / 100)))  # precisión de media celda
     if pct > 0 and size:
         half = max(1, half)
     fill = "━" * (half // 2) + "╸" * (half % 2)
-    return [(color, fill), (TRACK, "━" * (size - len(fill)) + " " * bool(size)),
+    return [(color, fill), (TRACK, "─" * (size - len(fill)) + " " * bool(size)),
             (BOLD + color, f"{shown:>3} %")]
 
 
@@ -146,7 +146,30 @@ def reset_label(epoch, weekly):
     if t is None:
         return NA
     clock = time.strftime("%H:%M", t)
-    return f"{DAYS[t.tm_wday]} {t.tm_mday:02d}/{t.tm_mon:02d} {clock}" if weekly else clock
+    if not weekly:
+        return clock
+    now = time.localtime()
+    noon = lambda d: time.mktime((d.tm_year, d.tm_mon, d.tm_mday, 12, 0, 0, 0, 0, -1))
+    days = round((noon(t) - noon(now)) / 86400)
+    day = {0: "hoy", 1: "mañana"}.get(days, f"{DAYS[t.tm_wday]} {t.tm_mday:02d}/{t.tm_mon:02d}")
+    return f"{day} {clock}"
+
+
+def remaining(epoch):
+    if epoch is None:
+        return ""
+    minutes = max(1, math.ceil((epoch - time.time()) / 60))
+    d, h, m = minutes // 1440, minutes // 60 % 24, minutes % 60
+    parts = [(d, "d"), (h, "h")] if d else [(h, "h"), (m, "min")]
+    return " (en " + " ".join(f"{n} {u}" for n, u in parts if n) + ")"
+
+
+def tokens(n):
+    if n < 1000:
+        return str(int(n))
+    if n < 999500:
+        return f"{n / 1000:.0f}k"
+    return f"{n / 1e6:.1f}".removesuffix(".0").replace(".", ",") + "M"
 
 
 def limit_data(data, key):
@@ -194,25 +217,34 @@ def main():
     p5, r5 = limit_data(data, "five_hour")
     p7, r7 = limit_data(data, "seven_day")
 
-    def window(label, pct, reset, weekly, word, size):
+    def window(label, pct, reset, weekly, word, size, left):
         line = [(LABEL, label)] + gauge(pct, size)
         if pct is None and reset is None:
             return line  # sin datos basta un solo guion
-        return line + [(LABEL, word), (SOFT, reset_label(reset, weekly))]
+        return line + [(LABEL, word), (SOFT, reset_label(reset, weekly)),
+                       (LABEL, remaining(reset) if left else "")]
 
-    def limits(l5, l7, word, size, gap=sep):
-        return window(l5, p5, r5, False, word, size) + [gap] + window(l7, p7, r7, True, word, size)
+    def limits(l5, l7, word, size, gap=sep, left=False):
+        return window(l5, p5, r5, False, word, size, left) + [gap] + window(l7, p7, r7, True, word, size, left)
 
     full, tight = ("5 horas   ", "Semana  "), ("5 h ", "Sem ")
     slim = (TRACK, " │ ")
-    options = ([(n, limits(*full, "  reinicia ", n)) for n in (20, 16, 12, 10)]
+    options = ([(n, limits(*full, "  reinicia ", n, left=True)) for n in (20, 16, 12, 10)]
+               + [(n, limits(*full, "  reinicia ", n)) for n in (16, 12, 10)]
                + [(n, limits(*full, "  ↻ ", n)) for n in (12, 10, 8, 6)]
                + [(n, limits(*tight, " ↻ ", n, slim)) for n in (6, 4, 3, 0)])
     size, line3 = next((o for o in options if width(o[1]) <= limit), options[-1])
 
     # Línea 2
     ctx = number(get(data, "context_window", "used_percentage"))
-    print(first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) for n in (max(size, 6), 0)], limit))
+    used = number(get(data, "context_window", "total_input_tokens"))
+    detail = []
+    if ctx is not None and used:
+        # Sin «de N»: el porcentaje es sobre el umbral de autocompactación, no sobre la ventana total
+        detail = [(SOFT, f"  {tokens(used)}"), (LABEL, " tokens")]
+    bar = max(size, 6)
+    print(first_fit([[(LABEL, "Contexto  ")] + gauge(ctx, n) + extra
+                     for n, extra in ((bar, detail), (bar, []), (0, []))], limit))
     print(render(line3, limit))
 
 
