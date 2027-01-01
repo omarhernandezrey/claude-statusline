@@ -38,6 +38,15 @@ if ! con_historial; then
     vigilante=no
 fi
 
+# Las versiones que registre esta carpeta llevan la firma acordada (ajustes/publicacion.conf),
+# no la identidad global de git de este equipo
+firma=$(git_kit config --local user.email 2> /dev/null || true)
+if ! firmar; then
+    echo "Aviso: no pude fijar la firma de las versiones de esta carpeta (ajustes/publicacion.conf)."
+elif [ "$firma" != "$(git_kit config --local user.email 2> /dev/null || true)" ]; then
+    echo "Firma: las versiones de esta carpeta se registran como $(git_kit config user.name) <$(git_kit config user.email)>"
+fi
+
 [ -s "$FUENTE" ] || morir "no encuentro statusline.sh en $KIT"
 if ! humo "$FUENTE"; then
     python3 "$KIT/pruebas/humo.py" "$FUENTE" || true

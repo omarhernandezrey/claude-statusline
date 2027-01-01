@@ -21,9 +21,22 @@ Quiero **exactamente lo mismo**, byte a byte. No lo reescribas, no lo reconstruy
 <!--remoto-->
 Hay dos vías. Usa la primera que funcione.
 
+<!--privado-->
 **Vía A: mi repositorio privado.** `{{REMOTO}}`
 
 Comprueba si este equipo tiene acceso, sin que se pidan contraseñas: `GIT_TERMINAL_PROMPT=0 git ls-remote {{REMOTO}}`. Si responde, clónalo en `~/personalProjects/claude-statusline` (si esa carpeta ya existe, no la pises: dime qué contiene) y ejecuta dentro `./instalar.sh`. La carpeta queda enlazada al repositorio: `./respaldar.sh` sube ahí las versiones nuevas de este equipo y `./actualizar.sh` trae las del otro. Si no hay acceso, no configures credenciales por tu cuenta: usa la vía B o pregúntame. Si responde pero no lista ninguna rama, es que mi otro equipo todavía no ha subido nada: usa la vía B.
+<!--/privado-->
+<!--publico-->
+**Vía A: mi repositorio de GitHub.** `{{WEB}}`
+
+Es público: cualquiera puede leerlo y solo yo puedo escribir en él. Por esta vía no hace falta traer ningún archivo.
+
+1. Elige la dirección. Si este equipo ya tiene acceso por SSH a mi cuenta de GitHub (`GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' git ls-remote {{SSH}}` responde sin pedir nada), usa `{{SSH}}`: así este equipo también podrá subir sus versiones. Si no, usa `{{WEB}}.git`: este equipo recibirá las versiones del otro, pero no podrá subir las suyas. No configures credenciales por tu cuenta, y dime cuál usaste.
+2. Clónalo con `git clone <dirección> ~/personalProjects/claude-statusline`. Si esa carpeta ya existe, no la pises: dime qué contiene.
+3. Antes de ejecutar nada de lo clonado, comprueba que es el auténtico: `git -C ~/personalProjects/claude-statusline merge-base --is-ancestor {{VERSION}} HEAD && echo auténtico`. Tiene que escribir «auténtico»: significa que la versión {{CORTA}} de mi otro equipo está en su historial. Si no lo escribe, no ejecutes nada de esa carpeta y dímelo (puede que mi otro equipo todavía no haya subido esa versión): usa la vía B.
+
+La carpeta queda enlazada al repositorio: `./actualizar.sh` trae las versiones del otro equipo y `./respaldar.sh` sube las de este, si tiene permiso.
+<!--/publico-->
 
 **Vía B: el archivo portátil.** `{{ARCHIVO}}`, un instalador de un solo archivo que generé en mi otro equipo. Lleva dentro la carpeta completa con su historial y no usa la red.
 <!--/remoto-->
@@ -86,13 +99,16 @@ Desde `~/personalProjects/claude-statusline`:
 Si en esta sesión tienes memoria persistente, guarda dos notas para las próximas sesiones en este equipo:
 
 - **El status line:** qué es, dónde está y mis preferencias. Quiero que Clawd se vea «real» (forma y colores oficiales; una versión con símbolos sueltos y forma inventada «se veía rota») y que todo esté «bien organizado y aprovechando todo el ancho» (columnas alineadas). Para cambios visuales: solo caracteres de bloque, letras y signos comunes, y comprobarlos en una sesión real al ancho de mi terminal.
-- **La carpeta:** `~/personalProjects/claude-statusline` es la fuente. Los cambios se hacen en su `statusline.sh` (no en el de `~/.claude`), se prueban con `pruebas/ejecutar.sh` y se instalan con `./instalar.sh`. `instalar.sh` y `respaldar.sh` crean commits por su cuenta en ese repositorio.
+- **La carpeta:** `~/personalProjects/claude-statusline` es la fuente. Los cambios se hacen en su `statusline.sh` (no en el de `~/.claude`), se prueban con `pruebas/ejecutar.sh` y se instalan con `./instalar.sh`. `instalar.sh` y `respaldar.sh` crean commits por su cuenta en ese repositorio<!--publico--> y los suben a mi repositorio público de GitHub: en esa carpeta no puede ir nada privado<!--/publico-->.
 
 ## Reglas
 
 - No instales ni actualices nada sin preguntarme, y no uses `sudo`: nada de esto lo necesita.
 - No borres nada. Antes de sobrescribir algo que no creaste tú, mira qué contiene y pregúntame.
-- No descargues nada de internet para esto ni subas nada a ningún servicio<!--remoto-->, salvo usar mi repositorio privado de la vía A<!--/remoto-->.
+- No descargues nada de internet para esto ni subas nada a ningún servicio<!--remoto-->, salvo usar mi repositorio <!--privado-->privado <!--/privado-->de la vía A<!--/remoto-->.
+<!--publico-->
+- Esa carpeta se publica: todo lo que se registre en ella acaba en mi repositorio público. No guardes ahí claves, rutas privadas ni notas. `instalar.sh` fija en ella la firma de las versiones (mi dirección privada de GitHub, para que no se publique ningún otro correo): no la cambies ni toques `ajustes/publicacion.conf`.
+<!--/publico-->
 - En `settings.json`, solo la clave `statusLine` y el hook del vigilante. Todo lo demás queda como estaba.
 - Cierra solo los procesos que abras tú.
 - Sé exacto en el informe: si algo falló o no pudiste comprobarlo, dilo tal cual.

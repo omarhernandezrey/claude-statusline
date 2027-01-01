@@ -32,6 +32,7 @@ if git_kit merge-base --is-ancestor "$nueva" HEAD; then
 else
     git_kit merge-base HEAD "$nueva" > /dev/null 2>&1 \
         || morir "lo que llega tiene otro historial: no viene del mismo status line que esta carpeta; no mezclo nada"
+    firmar || true
     quien=()
     git_kit config user.email > /dev/null 2>&1 || quien=(-c user.name='Status line' -c user.email='statusline@localhost')
     if git_kit ${quien[@]+"${quien[@]}"} -c commit.gpgsign=false -c merge.ff=true merge -q --no-edit \

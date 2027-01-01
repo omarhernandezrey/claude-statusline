@@ -32,13 +32,35 @@ con_historial() { command -v git > /dev/null 2>&1 && [ -e "$KIT/.git" ] && git_k
 conocida() { con_historial && git_kit cat-file -e "$(git_kit hash-object "$1")^{blob}" 2> /dev/null; }
 
 # Guarda aparte, dentro de esta carpeta, una versión que no queda como la actual. El nombre
-# lleva la huella del contenido: guardar dos veces lo mismo no crea dos archivos.
+# lleva la huella del contenido: guardar dos veces lo mismo no crea dos archivos. Lo apartado
+# no entra en el historial (nadie lo ha revisado, y el historial se publica): su segunda copia
+# es la externa, a la que se le apunta que le falta algo.
 apartar() {
     local motivo=$1 origen=$2 destino
     destino=$KIT/apartadas/$motivo-$(huella "$origen" | cut -c1-12).sh
     mkdir -p "$KIT/apartadas" || return 1
-    [ -e "$destino" ] || cp -p "$origen" "$destino" || return 1
+    if [ ! -e "$destino" ]; then
+        cp -p "$origen" "$destino" || return 1
+        mkdir -p "$ESTADO" && printf 'falta una versión apartada\n' > "$ESTADO/copia-externa-version"
+    fi
     printf '%s' "$destino"
+}
+
+# Lo acordado sobre publicar esta carpeta (ajustes/publicacion.conf).
+# $1 = repositorio | nombre | correo. Sin ese dato, no escribe nada.
+publicacion() {
+    sed -n "s/^$1[[:space:]][[:space:]]*\(.*[^[:space:]]\)[[:space:]]*\$/\1/p" "$KIT/ajustes/publicacion.conf" 2> /dev/null | head -n 1
+}
+
+# Las versiones de esta carpeta llevan la firma acordada y no la identidad global de git del
+# equipo: así ningún otro correo acaba en un repositorio público. Solo toca este repositorio.
+firmar() {
+    local nombre correo
+    con_historial || return 0
+    nombre=$(publicacion nombre) correo=$(publicacion correo)
+    [ -n "$correo" ] || return 0
+    [ "$(git_kit config --local user.email 2> /dev/null)" = "$correo" ] || git_kit config --local user.email "$correo" || return 1
+    [ -z "$nombre" ] || [ "$(git_kit config --local user.name 2> /dev/null)" = "$nombre" ] || git_kit config --local user.name "$nombre"
 }
 
 # Registra en el historial los cambios de esta carpeta. $1 = mensaje; el resto, qué rutas
@@ -49,6 +71,7 @@ confirmar() {
     con_historial || return 1
     if [ $# -gt 0 ]; then git_kit add -A -- "$@" 2> /dev/null; else git_kit add -A; fi
     git_kit diff --cached --quiet && return 1
+    firmar || true
     git_kit config user.email > /dev/null 2>&1 || quien=(-c user.name='Status line' -c user.email='statusline@localhost')
     git_kit ${quien[@]+"${quien[@]}"} -c commit.gpgsign=false commit -q -m "$mensaje"
 }
@@ -71,13 +94,17 @@ copia_externa() {
 }
 
 # Actualiza la copia externa con la última versión registrada: los archivos sueltos, listos
-# para usar sin git, y el historial completo en un solo archivo (claude-statusline.bundle).
+# para usar sin git, el historial completo en un solo archivo (claude-statusline.bundle) y las
+# versiones apartadas, que no están en el historial.
 espejo() {
     local destino=$1 version
     con_historial || return 1
     version=$(git_kit rev-parse HEAD 2> /dev/null) || return 1
     mkdir -p "$destino" || return 1
     git_kit archive HEAD | tar -xmf - -C "$destino" --no-same-owner --no-same-permissions 2> /dev/null || return 1
+    if [ -d "$KIT/apartadas" ]; then
+        mkdir -p "$destino/apartadas" && cp -R "$KIT/apartadas/." "$destino/apartadas/" 2> /dev/null || return 1
+    fi
     git_kit bundle create "$destino/.claude-statusline.bundle.nuevo" --all > /dev/null 2>&1 || return 1
     mv -f "$destino/.claude-statusline.bundle.nuevo" "$destino/claude-statusline.bundle" || return 1
     mkdir -p "$ESTADO" && printf '%s\n' "$version" > "$ESTADO/copia-externa-version"
@@ -117,29 +144,52 @@ git_callado() {
         timeout 60 git -C "$KIT" "$@"
 }
 
+# Forma única de una dirección de GitHub: github.com/cuenta/repositorio, en minúsculas.
+# Falla si la dirección no es de GitHub.
+repo_github() {
+    local patron='^(git@github\.com:|ssh://git@github\.com/|https://([^/@]*@)?github\.com/)(.+)$' ruta
+    [[ $1 =~ $patron ]] || return 1
+    ruta=${BASH_REMATCH[3]%/}
+    printf 'github.com/%s' "${ruta%.git}" | tr '[:upper:]' '[:lower:]'
+}
+
+# ¿Es ese el repositorio que se acordó publicar (ajustes/publicacion.conf)?
+publico_acordado() {
+    local repo acordado
+    repo=$(repo_github "$1") || return 1
+    acordado=$(publicacion repositorio | tr '[:upper:]' '[:lower:]')
+    [ -n "$acordado" ] && [ "$repo" = "${acordado%.git}" ]
+}
+
 # ¿Cualquiera puede leer ese repositorio sin identificarse? Solo se sabe comprobar en GitHub;
 # las demás direcciones se dan por privadas. Pregunta sin credenciales y sin la configuración
 # de git del usuario, para que nada convierta la consulta en una identificada.
 remoto_publico() {
-    local ruta
-    case $1 in
-        git@github.com:*) ruta=${1#git@github.com:} ;;
-        ssh://git@github.com/*) ruta=${1#ssh://git@github.com/} ;;
-        https://github.com/*) ruta=${1#https://github.com/} ;;
-        *) return 1 ;;
-    esac
+    local repo
+    repo=$(repo_github "$1") || return 1
     (cd / && LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
         GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GCM_INTERACTIVE=never \
-        timeout 20 git -c credential.helper= ls-remote "${STATUSLINE_GITHUB:-https://github.com}/${ruta%.git}.git" > /dev/null 2>&1)
+        timeout 20 git -c credential.helper= ls-remote "${STATUSLINE_GITHUB:-https://github.com}/${repo#github.com/}.git" > /dev/null 2>&1)
 }
 
-# Sube la rama actual al remoto. Devuelve 0 si quedó al día, 2 si el remoto tiene versiones
-# que aquí faltan (nunca se pisan), 3 si el remoto es público (no se sube nada, salvo que
-# STATUSLINE_REMOTO_PUBLICO lo permita) y 1 si no se pudo: sin red, sin permiso o no existe.
+# Sube la rama actual al remoto. Devuelve 0 si quedó al día; 2 si el remoto tiene versiones que
+# aquí faltan (nunca se pisan); 3 si es un repositorio público de GitHub que no es el acordado
+# (no se sube nada); 4 si es el acordado pero entre las versiones por subir hay alguna con un
+# correo que no es el de la firma (no se sube nada; esos correos quedan en CORREOS_AJENOS); y 1
+# si no se pudo: sin red, sin permiso o no existe.
 subir() {
-    local rama salida
+    local rama salida url correo
     rama=$(rama_kit) || return 1
-    if [ -z "${STATUSLINE_REMOTO_PUBLICO:-}" ] && remoto_publico "$(remoto)"; then return 3; fi
+    url=$(remoto)
+    CORREOS_AJENOS=
+    if publico_acordado "$url"; then
+        correo=$(publicacion correo)
+        [ -z "$correo" ] || CORREOS_AJENOS=$(git_kit log --format='%ae%n%ce' HEAD --not --remotes=origin 2> /dev/null \
+            | sort -u | grep -vxF -- "$correo" | paste -sd ' ' - || true)
+        [ -z "$CORREOS_AJENOS" ] || return 4
+    elif remoto_publico "$url"; then
+        return 3
+    fi
     if salida=$(git_callado push -q origin "HEAD:refs/heads/$rama" 2>&1); then return 0; fi
     case $salida in *rejected* | *"fetch first"* | *non-fast-forward*) return 2 ;; esac
     return 1

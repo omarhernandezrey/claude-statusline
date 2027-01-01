@@ -28,7 +28,9 @@ salida=$KIT/portable
 mkdir -p "$salida" "$ESTADO"
 git_kit bundle create "$ESTADO/portable.bundle" HEAD "$rama" > /dev/null 2>&1 || morir "no pude empaquetar el historial"
 claude=${STATUSLINE_VERSION_CLAUDE:-$(timeout 15 claude --version 2> /dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)}
-python3 "$KIT/herramientas/portar.py" "$KIT" "$ESTADO/portable.bundle" "$salida" "$rama" "${claude:-desconocida}" "$(remoto)"
+publico=
+if publico_acordado "$(remoto)"; then publico=https://$(repo_github "$(remoto)"); fi
+python3 "$KIT/herramientas/portar.py" "$KIT" "$ESTADO/portable.bundle" "$salida" "$rama" "${claude:-desconocida}" "$(remoto)" "$publico"
 
 if [ -e "$INSTALADO" ] && ! cmp -s "$FUENTE" "$INSTALADO"; then
     echo "Aviso: lo instalado en este equipo es distinto de esta carpeta; viaja la versión de la carpeta."

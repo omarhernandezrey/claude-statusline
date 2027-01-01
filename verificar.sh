@@ -72,11 +72,17 @@ if con_historial; then
     fi
     url=$(remoto)
     if [ -n "$url" ]; then
+        donde=$(sin_clave "$url")
+        if publico_acordado "$url"; then donde="$donde, público"; fi
         if remoto_al_dia; then
-            bien "copia remota al día, según la última conexión ($(sin_clave "$url"))"
+            bien "copia remota al día, según la última conexión ($donde)"
         else
-            ojo "la copia remota no está al día ($(sin_clave "$url"))  ->  ./respaldar.sh"
+            ojo "la copia remota no está al día ($donde)  ->  ./respaldar.sh"
         fi
+    fi
+    firma=$(publicacion correo)
+    if [ -n "$firma" ] && [ "$(git_kit config user.email 2> /dev/null)" != "$firma" ]; then
+        ojo "las versiones nuevas no llevarían la firma acordada en ajustes/publicacion.conf  ->  ./instalar.sh"
     fi
 else
     ojo "esta es una copia suelta, sin historial: sirve para instalar; el vigilante y los respaldos funcionan desde la carpeta completa"

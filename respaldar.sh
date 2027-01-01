@@ -6,7 +6,7 @@
 #   2. Guarda los valores actuales de la clave statusLine de settings.json.
 #   3. Registra los cambios en el historial (git).
 #   4. Actualiza la copia externa (otro disco; en WSL, tu carpeta de usuario de Windows) y la
-#      copia remota (el repositorio privado de la carpeta, si tiene uno).
+#      copia remota (el repositorio de la carpeta, si tiene uno).
 #
 #   ./respaldar.sh                 uso normal
 #   ./respaldar.sh --breve         solo dice lo que hizo, en una línea (lo usa el vigilante)
@@ -54,13 +54,13 @@ if [ "$solo_copia" = no ]; then
                     && mv -f "$KIT/.statusline.sh.nuevo" "$FUENTE" && tocados+=(statusline.sh) \
                     && nota "guardé en el respaldo la nueva versión instalada"
             else
-                apartar no-funciona "$INSTALADO" > /dev/null && tocados+=(apartadas) \
+                apartar no-funciona "$INSTALADO" > /dev/null \
                     && nota "la versión instalada no funciona: la guardé aparte y el respaldo conserva la última buena (para volver a ella: $KIT/instalar.sh)"
             fi
         elif [ "$hi" = "$hs" ]; then  # solo cambió esta carpeta
             nota "la carpeta del respaldo tiene cambios sin instalar ($KIT/instalar.sh)"
         else  # cambiaron las dos
-            apartar divergente "$INSTALADO" > /dev/null && tocados+=(apartadas) \
+            apartar divergente "$INSTALADO" > /dev/null \
                 && nota "lo instalado y la carpeta del respaldo cambiaron por separado: guardé aparte lo instalado, sin pisar nada"
         fi
         if [ "$(huella "$INSTALADO")" = "$(huella "$FUENTE")" ]; then huella "$FUENTE" > "$ESTADO/sincronizado"; fi
@@ -95,7 +95,7 @@ $detalle}"
     fi
 fi
 
-# 4. Copias fuera de esta carpeta: la externa (otro disco) y la remota (repositorio privado)
+# 4. Copias fuera de esta carpeta: la externa (otro disco) y la remota (su repositorio)
 destino=$(copia_externa)
 url=$(remoto)
 falta_externa=no falta_remota=no copias=()
@@ -118,14 +118,17 @@ elif con_historial; then
         copias+=("no pude actualizar la copia externa en $destino")
     fi
     if [ -n "$url" ]; then
+        donde=$(sin_clave "$url")
+        if publico_acordado "$url"; then donde="$donde, público"; fi
         codigo=0
         if [ "$falta_remota" = si ]; then subir || codigo=$?; fi
         case $falta_remota$codigo in
-            no0) decir "Copia remota: al día ($(sin_clave "$url"))" ;;
-            si0) decir "Copia remota: actualizada ($(sin_clave "$url"))" ;;
+            no0) decir "Copia remota: al día ($donde)" ;;
+            si0) decir "Copia remota: actualizada ($donde)" ;;
             si2) copias+=("la copia remota tiene versiones que este equipo no tiene: $KIT/actualizar.sh las trae") ;;
-            si3) copias+=("el repositorio remoto ($(sin_clave "$url")) es público y no subo nada ahí: hazlo privado, o define STATUSLINE_REMOTO_PUBLICO=1 si lo quieres así") ;;
-            *) copias+=("no pude actualizar la copia remota ($(sin_clave "$url")): sin conexión, sin permiso o el repositorio no existe") ;;
+            si3) copias+=("el repositorio remoto ($donde) es público y no es el acordado en ajustes/publicacion.conf: no subo nada ahí") ;;
+            si4) copias+=("no subo nada al repositorio ($donde): hay versiones firmadas con otro correo ($CORREOS_AJENOS) y ahí solo sale el de ajustes/publicacion.conf") ;;
+            *) copias+=("no pude actualizar la copia remota ($donde): sin conexión, sin permiso o el repositorio no existe") ;;
         esac
     fi
     # Lo que falle en segundo plano no tiene a quién contárselo: queda apuntado para que el

@@ -302,29 +302,84 @@ def remote_copy():
 
 
 def public_remote():
-    """Un repositorio de GitHub que cualquiera puede leer: no se sube nada. GitHub se imita con
-    una carpeta local (STATUSLINE_GITHUB), así que la prueba no usa la red."""
+    """Repositorios públicos de GitHub: solo se sube al acordado en ajustes/publicacion.conf y solo
+    con la firma acordada. GitHub se imita sin usar la red: lo que se lee sin identificarse va a
+    una carpeta local (STATUSLINE_GITHUB) y el ssh de la carpeta es un programa que atiende esa
+    misma carpeta."""
     hub = os.path.join(W, "github")
     public = os.path.join(hub, "ejemplo", "publico.git")
     os.makedirs(os.path.dirname(public))
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", public], check=True)
+    tip = lambda: subprocess.run(["git", "-C", public, "rev-parse", "-q", "--verify", "refs/heads/main"],
+                                 capture_output=True, text=True).stdout.strip()
     a = World("remoto-publico")
-    a.run("instalar.sh")
     fake = {"STATUSLINE_GITHUB": f"file://{hub}"}
+    local = lambda key: subprocess.run(["git", "-C", a.kit, "config", "--local", key], capture_output=True, text=True).stdout.strip()
+
+    def agree(repo):
+        with open(os.path.join(a.kit, "ajustes", "publicacion.conf"), "w", encoding="utf-8") as f:
+            f.write(f"# acuerdo de prueba\nrepositorio {repo}\nnombre Firma Acordada\ncorreo pruebas@example.com\n")
+
+    # La firma acordada se fija en la carpeta, y solo en ella
+    agree("github.com/ejemplo/otro")
+    git(a.kit, "commit", "-q", "-am", "otro acuerdo")
+    code, out, err = a.run("verificar.sh")
+    C.ok("[AVISO] las versiones nuevas no llevarían la firma acordada" in out, "firma sin fijar: verificar avisa", out + err)
+    code, out, err = a.run("instalar.sh", env=fake)
+    C.ok(code == 0 and "Firma: las versiones de esta carpeta se registran como Firma Acordada <pruebas@example.com>" in out
+         and local("user.email") == "pruebas@example.com" and local("user.name") == "Firma Acordada"
+         and "firma acordada" not in out, "instalar fija en la carpeta la firma acordada", out + err)
+    code, out, err = a.run("instalar.sh", env=fake)
+    C.ok(code == 0 and "Firma:" not in out, "la firma ya fijada no se anuncia otra vez", out + err)
+
     probe = lambda url: subprocess.run(
         ["bash", "-c", 'KIT=$1; . "$KIT/herramientas/comun.sh"; remoto_publico "$2"', "-", a.kit, url],
         env={**a.env, **fake}, capture_output=True, text=True).returncode
-    C.ok(probe("git@github.com:ejemplo/publico.git") == 0 and probe("https://github.com/ejemplo/publico") == 0
+    C.ok(probe("git@github.com:ejemplo/publico.git") == 0 and probe("https://github.com/Ejemplo/Publico") == 0
          and probe("ssh://git@github.com/ejemplo/publico.git") == 0, "remoto público: se reconoce en sus tres formas de dirección")
     C.ok(probe("git@github.com:ejemplo/privado.git") != 0 and probe("/una/ruta/local.git") != 0
          and probe("git@otro-servidor.example:ejemplo/publico.git") != 0, "remoto privado, inexistente o de otro sitio: no se da por público")
+
+    # Un repositorio público que no es el acordado: no se sube nada
+    ssh = os.path.join(a.root, "ssh-de-mentira")
+    with open(ssh, "w") as f:  # git lo llama como a ssh: opciones, servidor y, al final, la orden
+        f.write(f'#!/bin/sh\ncase " $* " in *" -G "*) exit 1 ;; esac\nfor orden; do :; done\ncd "{hub}" && exec sh -c "$orden"\n')
+    os.chmod(ssh, 0o755)
+    git(a.kit, "config", "core.sshCommand", ssh)
     git(a.kit, "remote", "add", "origin", "git@github.com:ejemplo/publico.git")
     code, out, err = a.run("respaldar.sh", env=fake)
-    refs = subprocess.run(["git", "-C", public, "for-each-ref"], capture_output=True, text=True).stdout
-    C.ok(code == 0 and "es público y no subo nada ahí" in out and refs == "", "remoto público: respaldar no sube nada y lo dice",
-         out + err + refs)
+    C.ok(code == 0 and "es público y no es el acordado" in out and tip() == "", "público sin acordar: respaldar no sube nada y lo dice",
+         out + err)
     code, out, err = a.run("verificar.sh", env=fake)
-    C.ok(code == 0 and "[AVISO] la copia remota no está al día" in out, "remoto público: verificar avisa", out + err)
+    C.ok(code == 0 and "[AVISO] la copia remota no está al día" in out and "público" not in out, "público sin acordar: verificar avisa",
+         out + err)
+
+    # El acordado: se sube, con la firma acordada, y el prompt lo ofrece sin credenciales
+    agree("github.com/Ejemplo/Publico")
+    code, out, err = a.run("respaldar.sh", env=fake)
+    C.ok(code == 0 and "Copia remota: actualizada (git@github.com:ejemplo/publico.git, público)" in out and tip() == a.head()
+         and git(a.kit, "log", "-1", "--format=%an <%ae>").strip() == "Firma Acordada <pruebas@example.com>",
+         "público acordado: respaldar registra con la firma acordada y sube", out + err)
+    code, out, err = a.run("verificar.sh", env=fake)
+    C.ok(code == 0 and "[ OK  ] copia remota al día" in out and ", público)" in out and "firma acordada" not in out,
+         "público acordado: verificar lo da por bueno y dice que es público", out + err)
+    _, prompt, _ = build(a, "publico")
+    guide = read(prompt).decode()
+    C.ok("**Vía A: mi repositorio de GitHub.** `https://github.com/ejemplo/publico`" in guide
+         and "usa `git@github.com:ejemplo/publico.git`" in guide and "usa `https://github.com/ejemplo/publico.git`" in guide
+         and f"merge-base --is-ancestor {a.head()} HEAD" in guide and "salvo usar mi repositorio de la vía A." in guide
+         and "Esa carpeta se publica" in guide and "repositorio privado" not in guide and "Vía B" in guide
+         and "{{" not in guide and "<!--" not in guide,
+         "prompt con repositorio público: se clona sin credenciales y se comprueba la versión")
+
+    # Una versión con otro correo no sale al repositorio público
+    published = tip()
+    git(a.kit, "-c", "user.email=otro@example.com", "commit", "-q", "--allow-empty", "-m", "con otro correo")
+    code, out, err = a.run("respaldar.sh", env=fake)
+    C.ok(code == 0 and "hay versiones firmadas con otro correo (otro@example.com)" in out and tip() == published,
+         "público acordado: una versión con otro correo no se sube", out + err)
+    code, message, noise = a.guard(**fake)
+    C.ok(code == 0 and tip() == published, "público acordado: el vigilante tampoco la sube", noise)
 
 
 def same_source(a, first, b):

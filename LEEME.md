@@ -17,7 +17,7 @@ líneas con etiquetas en español y Clawd animado a la izquierda.
 | La clave que lo activa | `statusLine` en `~/.claude/settings.json` |
 | La versión guardada, su historial y las pruebas | esta carpeta (`~/personalProjects/claude-statusline`) |
 | Copia externa, en otro disco | En WSL, `claude-statusline-respaldo` en tu carpeta de usuario de Windows. En otros equipos, la ruta que elijas (ver «La copia externa»). |
-| Copia remota, fuera del equipo | El repositorio privado de esta carpeta (`git remote get-url origin`), si lo tiene |
+| Copia remota, fuera del equipo | El repositorio de GitHub de esta carpeta (`git remote get-url origin`). Es público. |
 
 ## Los tres comandos
 
@@ -61,7 +61,8 @@ La copia externa no necesita nada instalado para restaurar el script: bastan `ba
 
 1. Edita `statusline.sh` **en esta carpeta** (no el de `~/.claude`).
 2. `pruebas/ejecutar.sh` (todas las pruebas, algo más de un minuto).
-3. `./instalar.sh` (lo instala, lo registra en el historial y actualiza las copias).
+3. `./instalar.sh` (lo instala, lo registra en el historial, actualiza las copias y lo publica
+   en el repositorio).
 
 Si alguien edita directamente `~/.claude/statusline.sh`, no se pierde: el vigilante o
 `./respaldar.sh` traen ese cambio aquí, siempre que pase la prueba rápida.
@@ -78,8 +79,10 @@ git show <versión>:statusline.sh > statusline.sh
 ```
 
 El historial incluye las versiones anteriores del diseño. Las versiones que se apartan sin
-instalar (una que no funcionaba, o una que chocaba con cambios de esta carpeta) quedan en
-`apartadas/`. Tras volver a una versión muy antigua conviene abrir una sesión nueva.
+instalar (una que no funcionaba, una que chocaba con cambios de esta carpeta o un status line
+ajeno que se reemplazó) quedan en `apartadas/`: no entran en el historial, para que no se
+publiquen, y se copian a la copia externa. Tras volver a una versión muy antigua conviene
+abrir una sesión nueva.
 
 ## Qué muestra y con qué reglas
 
@@ -137,14 +140,27 @@ Si esta carpeta tiene un repositorio remoto (`origin`), `./respaldar.sh`, `./ins
 el vigilante suben ahí cada versión nueva, sin hacer preguntas y sin pisar nunca lo que haya
 en el remoto. Es la única copia que sobrevive a la pérdida del equipo.
 
-- Si el repositorio es de GitHub y es público, no se sube nada y se avisa: está pensado para
-  uno privado. (`STATUSLINE_REMOTO_PUBLICO=1` lo permite si de verdad lo quieres público.)
+**El repositorio es público** (lo dice `ajustes/publicacion.conf`): cualquiera puede leerlo y
+cada versión que se registra aquí se publica sola. Por eso:
+
+- Se publica todo lo que está en el historial: el script, estas herramientas, las pruebas y la
+  documentación. No pongas en esta carpeta nada que no deba verse.
+- No se publican `.estado/` (los apuntes de esta máquina), `apartadas/` (versiones que nadie
+  ha revisado) ni `portable/`.
+- Las versiones se firman con el nombre y el correo de `ajustes/publicacion.conf` (la dirección
+  privada que da GitHub), no con la identidad global de git del equipo. `instalar.sh` lo fija
+  solo en este repositorio, y no se sube nada si alguna versión lleva otro correo.
+- Solo se sube al repositorio acordado en ese archivo. A cualquier otro repositorio público de
+  GitHub no se sube nada y se avisa.
 - Si otro equipo subió una versión, este lo dice y `./actualizar.sh` la trae y la instala.
 - Nada se descarga ni se instala solo: traer versiones es siempre una orden tuya.
-- Para dejar de subir: `git remote remove origin`, o define `STATUSLINE_SIN_REMOTO`.
+- Para dejar de publicar, haz privado el repositorio en GitHub: todo sigue funcionando. Para
+  dejar de subir: `git remote remove origin`, o define `STATUSLINE_SIN_REMOTO`.
 
 ## Llevarlo a otro equipo
 
+Con el repositorio público basta clonarlo y ejecutar `./instalar.sh` (ver `README.md`). Para
+hacerlo sin red, o para que Claude Code lo haga y lo compruebe todo en el otro equipo,
 `./portar.sh` crea en `portable/` (y en la copia externa) dos archivos:
 
 - `claude-statusline-portable.sh`: un instalador de un solo archivo, sin red, con esta
@@ -167,3 +183,5 @@ llevar archivos: basta `./actualizar.sh`.
 - El vigilante busca esta carpeta por su ruta. Si la mueves o le cambias el nombre, ejecuta
   `./instalar.sh` desde su nuevo lugar para que vuelva a encontrarla.
 - La carpeta `.estado/` son apuntes de esta máquina y no va al historial.
+- El repositorio es público: lo que se registra en esta carpeta se publica sin más revisión
+  que la tuya.

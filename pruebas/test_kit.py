@@ -92,7 +92,12 @@ def keeps_other_settings():
     C.ok(os.stat(w.settings).st_mode & 0o777 == 0o600, "ajustes existentes: conserva los permisos del archivo")
     saved = w.aside("reemplazada")
     C.ok(len(saved) == 1 and read(os.path.join(w.kit, "apartadas", saved[0])) == unknown and w.clean(),
-         "la versión desconocida que había se guarda aparte y queda en el historial", saved)
+         "la versión desconocida que había se guarda aparte", saved)
+    blob = git(w.kit, "hash-object", os.path.join(w.kit, "apartadas", saved[0])).strip()
+    stored = subprocess.run(["git", "-C", w.kit, "cat-file", "-e", blob], capture_output=True).returncode == 0
+    C.ok(git(w.kit, "ls-files", "apartadas") == "" and not stored
+         and same(os.path.join(w.ext, "apartadas", saved[0]), os.path.join(w.kit, "apartadas", saved[0])),
+         "la versión desconocida no entra en el historial (se publicaría) y sí en la copia externa", os.listdir(w.ext))
     code, out, err = w.run("instalar.sh", "--quitar-vigilante")
     now = w.data()
     C.ok(code == 0 and not w.guards() and now["hooks"]["SessionStart"] == original["hooks"]["SessionStart"]
@@ -155,6 +160,8 @@ def guard_adopts_and_protects():
     C.ok(len(saved) == 1 and read(os.path.join(w.kit, "apartadas", saved[0])) == b"#!/bin/sh\nexit 3\n" and w.clean(),
          "versión rota: guardada aparte", saved)
     C.ok(w.guard()[1] == "" and len(w.aside("no-funciona")) == 1, "versión rota: no se repite el aviso ni la copia")
+    C.ok(wait_for(lambda: same(os.path.join(w.ext, "apartadas", saved[0]), os.path.join(w.kit, "apartadas", saved[0])))
+         and git(w.kit, "ls-files", "apartadas") == "", "versión rota: llega a la copia externa y no al historial")
     code, out, err = w.run("verificar.sh")
     C.ok(code == 1 and "[FALLA] el script instalado no pasa la prueba rápida" in out, "verificar detecta el script roto", out)
     code, out, err = w.run("instalar.sh")
