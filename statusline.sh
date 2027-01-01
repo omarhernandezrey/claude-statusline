@@ -236,22 +236,49 @@ POSES = {
     "snip": ("▀▛█▜▀", " ▛▀▜ "),
     "crouch": (" ▄▄▄ ", "▀███▀"),
     "sleep": (" ▄▄▄ ", "▄███▄"),
+    "push": ("▄███▄", " ▛▀▜ "),
+    "thin": (" ▐█▌ ", " ▀█▀ "),
+    "sink": ("     ", "▁▛█▜▁"),
+    "sand": ("     ", "▁▁▁▁▁"),
 }
 ROOM = 3  # celdas que puede caminar
-# Escenas de (pose, posición, efecto de 5 celdas); un cuadro por segundo.
+# Cada escena es una lista de (pose, posición, efecto); un cuadro por segundo.
+# Todas empiezan y terminan en la posición 0, así que se pueden mezclar.
 # El efecto "^" significa que está en el aire.
-CALM = (
-    ("front", 0, ""), ("blink", 0, ""), ("left", 0, ""), ("right", 0, ""),                      # mira
-    ("stepr", 1, ""), ("right", 2, ""), ("stepr", 3, ""), ("front", 3, ""),                     # camina
-    ("waver", 3, ""), ("front", 3, ""), ("waver", 3, ""), ("blink", 3, ""),                     # saluda
-    ("wavel", 3, "♪"), ("waver", 3, "    ♪"), ("wavel", 3, "♪"), ("waver", 3, "    ♪"),         # baila
-    ("crouch", 3, ""), ("up", 3, "^"), ("crouch", 3, ""), ("up", 2, "^"), ("front", 2, ""),     # salta
-    ("snip", 2, ""), ("up", 2, ""), ("snip", 2, ""), ("up", 2, ""),                             # pinzas
-    ("stepl", 1, ""), ("left", 0, ""), ("blink", 0, ""),                                        # vuelve
-    ("front", 0, "   ·"), ("front", 0, "   •"), ("front", 0, "   ○"), ("up", 0, "  ✦"),         # burbuja
-    ("blink", 0, ""), ("sleep", 0, "   z"), ("sleep", 0, "   zZ"), ("sleep", 0, "   z"),
-    ("sleep", 0, "   zZ"), ("up", 0, "  !"), ("front", 0, ""),                                  # duerme
-)
+SCENES = {
+    "mira": (("front", 0, ""), ("blink", 0, ""), ("left", 0, ""), ("right", 0, ""), ("front", 0, "")),
+    "pasea": (("stepr", 1, ""), ("right", 2, ""), ("stepr", 3, ""), ("blink", 3, ""),
+              ("stepl", 2, ""), ("left", 1, ""), ("stepl", 0, "")),
+    "saluda": (("waver", 0, ""), ("front", 0, ""), ("waver", 0, ""), ("blink", 0, "")),
+    "baila": (("wavel", 0, "♪"), ("waver", 1, "    ♪"), ("wavel", 0, "♪"), ("waver", 1, "    ♪"),
+              ("up", 0, "♪   ♪")),
+    "salta": (("crouch", 0, ""), ("up", 1, "^"), ("crouch", 2, ""), ("up", 1, "^"), ("crouch", 0, "")),
+    "pinzas": (("snip", 0, ""), ("up", 0, ""), ("snip", 0, ""), ("up", 0, "")),
+    "burbuja": (("front", 0, "   ·"), ("front", 0, "   •"), ("front", 0, "   ○"), ("up", 0, "  ✦")),
+    "duerme": (("blink", 0, ""), ("sleep", 0, "   z"), ("sleep", 0, "   zZ"), ("sleep", 0, "   z"),
+               ("sleep", 0, "   zZ"), ("up", 0, "  !")),
+    "moonwalk": (("left", 0, "♪"), ("stepl", 1, "    ♪"), ("left", 2, "♪"), ("stepl", 3, "    ♪"),
+                 ("thin", 3, ""), ("right", 2, "♪"), ("stepr", 1, "    ♪"), ("up", 0, "  ✦")),
+    "pesas": (("crouch", 0, ""), ("push", 0, "▐━━━▌"), ("up", 0, "▐━━━▌"), ("push", 0, "▐━━━▌"),
+              ("up", 0, "▐━━━▌"), ("blink", 0, "")),
+    "flexiones": (("crouch", 0, "  1"), ("front", 0, "  1"), ("crouch", 0, "  2"), ("front", 0, "  2"),
+                  ("crouch", 0, "  3"), ("up", 0, "  ✦")),
+    "malabares": (("wavel", 0, "•  · "), ("up", 0, " • ·"), ("waver", 0, " ·  •"), ("up", 0, "· • "),
+                  ("wavel", 0, "•  · "), ("up", 0, " • ·"), ("waver", 0, " ·  •")),
+    "paraguas": (("left", 0, "\"  \"  \""), ("up", 0, "▗▄▄▄▖ \""), ("up", 0, "▗▄▄▄▖\""),
+                 ("up", 0, "▗▄▄▄▖ \""), ("up", 0, "▗▄▄▄▖\""), ("right", 0, "")),
+    "piensa": (("left", 0, "  ?"), ("left", 0, "  ."), ("blink", 0, "  .."), ("right", 0, "  ..."),
+               ("up", 0, "  !")),
+    "mosca": (("left", 0, "∙"), ("front", 0, "  ∙"), ("right", 0, "    ∙"), ("right", 0, "      ∙"),
+              ("crouch", 0, "    ∙"), ("snip", 0, "^"), ("blink", 0, "")),
+    "escondite": (("crouch", 0, ""), ("sink", 0, ""), ("sand", 0, ""), ("sand", 0, ""), ("sink", 0, ""),
+                  ("sand", 0, ""), ("up", 0, "^"), ("front", 0, "")),
+    "estornudo": (("blink", 0, "a..."), ("blink", 0, "aa..."), ("crouch", 0, "¡CHÍS!"), ("front", 0, "")),
+    "gira": (("right", 0, ""), ("thin", 0, ""), ("blink", 0, ""), ("thin", 0, ""), ("left", 0, ""),
+             ("front", 0, "")),
+}
+# Solo el 31 de diciembre y el 1 de enero
+FIESTA = (("crouch", 0, "   ·"), ("right", 0, "   ✦"), ("up", 0, " ✦ · ✦"), ("up", 0, "· ✦ ·"), ("snip", 0, "✦ · ✦"))
 ALERT = (("up", 0, "  !"), ("snip", 0, "  !"), ("step", 1, ""), ("up", 2, "^"), ("snip", 2, "  !"), ("step", 1, ""))
 
 
@@ -259,9 +286,21 @@ def pad(row, shift):
     return (" " * shift + row).ljust(5 + ROOM)
 
 
+def calm_frame(tick):
+    """Recorre todas las escenas y las baraja de nuevo en cada vuelta."""
+    scenes = dict(SCENES)
+    today = time.localtime(tick)
+    if (today.tm_mon, today.tm_mday) in ((12, 31), (1, 1)):
+        scenes["fiesta"] = FIESTA
+    turn, left = divmod(tick, sum(map(len, scenes.values())))
+    for name in sorted(scenes, key=lambda n: hashlib.sha256(f"{turn}{n}".encode()).digest()):
+        if left < len(scenes[name]):
+            return scenes[name][left]
+        left -= len(scenes[name])
+
+
 def crab_rows(alert, tick):
-    frames = ALERT if alert else CALM
-    pose, shift, effect = frames[tick % len(frames)]
+    pose, shift, effect = ALERT[tick % len(ALERT)] if alert else calm_frame(tick)
     top, bottom = POSES[pose]
     body = [(CRAB, top), (CRAB, bottom)]
     rows = body + [(CRAB, "")] if effect == "^" else [(RED if alert else SOFT, effect), *body]
