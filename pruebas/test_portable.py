@@ -343,7 +343,9 @@ def public_remote():
     # Un repositorio público que no es el acordado: no se sube nada
     ssh = os.path.join(a.root, "ssh-de-mentira")
     with open(ssh, "w") as f:  # git lo llama como a ssh: opciones, servidor y, al final, la orden
-        f.write(f'#!/bin/sh\ncase " $* " in *" -G "*) exit 1 ;; esac\nfor orden; do :; done\ncd "{hub}" && exec sh -c "$orden"\n')
+        f.write(f'#!/bin/sh\ncase " $* " in *" -G "*) exit 1 ;; esac\n'
+                'if [ -n "${SSH_ENTRA_COMO:-}" ]; then echo "ERROR: Permission to ejemplo/publico.git denied to $SSH_ENTRA_COMO." >&2; exit 1; fi\n'
+                f'for orden; do :; done\ncd "{hub}" && exec sh -c "$orden"\n')
     os.chmod(ssh, 0o755)
     git(a.kit, "config", "core.sshCommand", ssh)
     git(a.kit, "remote", "add", "origin", "git@github.com:ejemplo/publico.git")
@@ -366,11 +368,21 @@ def public_remote():
     _, prompt, _ = build(a, "publico")
     guide = read(prompt).decode()
     C.ok("**Vía A: mi repositorio de GitHub.** `https://github.com/ejemplo/publico`" in guide
-         and "usa `git@github.com:ejemplo/publico.git`" in guide and "usa `https://github.com/ejemplo/publico.git`" in guide
+         and "git clone https://github.com/ejemplo/publico.git ~/personalProjects/claude-statusline" in guide
+         and "push --dry-run git@github.com:ejemplo/publico.git HEAD:refs/heads/main" in guide
          and f"merge-base --is-ancestor {a.head()} HEAD" in guide and "salvo usar mi repositorio de la vía A." in guide
          and "Esa carpeta se publica" in guide and "repositorio privado" not in guide and "Vía B" in guide
          and "{{" not in guide and "<!--" not in guide,
          "prompt con repositorio público: se clona sin credenciales y se comprueba la versión")
+
+    # El equipo entra en el servidor con la clave de otra cuenta: no sube y dice cuál
+    published = tip()
+    git(a.kit, "commit", "-q", "--allow-empty", "-m", "otra versión")
+    code, out, err = a.run("respaldar.sh", env={**fake, "SSH_ENTRA_COMO": "cuenta-del-trabajo"})
+    C.ok(code == 0 and "este equipo entra ahí como «cuenta-del-trabajo»" in out and tip() == published,
+         "clave de otra cuenta: no sube y dice con qué cuenta entró", out + err)
+    code, out, err = a.run("respaldar.sh", env=fake)
+    C.ok(code == 0 and "Copia remota: actualizada" in out and tip() == a.head(), "clave correcta: sube lo pendiente", out + err)
 
     # Una versión con otro correo no sale al repositorio público
     published = tip()

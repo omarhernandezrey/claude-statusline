@@ -31,11 +31,10 @@ Comprueba si este equipo tiene acceso, sin que se pidan contraseñas: `GIT_TERMI
 
 Es público: cualquiera puede leerlo y solo yo puedo escribir en él. Por esta vía no hace falta traer ningún archivo.
 
-1. Elige la dirección. Si este equipo ya tiene acceso por SSH a mi cuenta de GitHub (`GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' git ls-remote {{SSH}}` responde sin pedir nada), usa `{{SSH}}`: así este equipo también podrá subir sus versiones. Si no, usa `{{WEB}}.git`: este equipo recibirá las versiones del otro, pero no podrá subir las suyas. No configures credenciales por tu cuenta, y dime cuál usaste.
-2. Clónalo con `git clone <dirección> ~/personalProjects/claude-statusline`. Si esa carpeta ya existe, no la pises: dime qué contiene.
-3. Antes de ejecutar nada de lo clonado, comprueba que es el auténtico: `git -C ~/personalProjects/claude-statusline merge-base --is-ancestor {{VERSION}} HEAD && echo auténtico`. Tiene que escribir «auténtico»: significa que la versión {{CORTA}} de mi otro equipo está en su historial. Si no lo escribe, no ejecutes nada de esa carpeta y dímelo (puede que mi otro equipo todavía no haya subido esa versión): usa la vía B.
+1. Clónalo: `git clone {{WEB}}.git ~/personalProjects/claude-statusline` (por https no hacen falta claves ni credenciales). Si esa carpeta ya existe, no la pises: dime qué contiene.
+2. Antes de ejecutar nada de lo clonado, comprueba que es el auténtico: `git -C ~/personalProjects/claude-statusline merge-base --is-ancestor {{VERSION}} HEAD && echo auténtico`. Tiene que escribir «auténtico»: significa que la versión {{CORTA}} de mi otro equipo está en su historial. Si no lo escribe, no ejecutes nada de esa carpeta y dímelo (puede que mi otro equipo todavía no haya subido esa versión): usa la vía B.
 
-La carpeta queda enlazada al repositorio: `./actualizar.sh` trae las versiones del otro equipo y `./respaldar.sh` sube las de este, si tiene permiso.
+La carpeta queda enlazada al repositorio: `./actualizar.sh` trae las versiones que suba mi otro equipo. Que este equipo pueda subir las suyas es aparte (lo explico más abajo).
 <!--/publico-->
 
 **Vía B: el archivo portátil.** `{{ARCHIVO}}`, un instalador de un solo archivo que generé en mi otro equipo. Lleva dentro la carpeta completa con su historial y no usa la red.
@@ -80,6 +79,9 @@ No edites `settings.json` a mano para esto: usa siempre `instalar.sh`.
 ## Lo que cambia respecto al otro equipo
 
 - **Copia externa.** Allí la segunda copia va a otro disco (es WSL y usa una carpeta de Windows). Aquí esa carpeta no existe. Mira si hay otro disco o partición interna, montada de forma permanente y donde yo pueda escribir (`lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINT,RM` y `df -h`). Si la hay, proponme una ruta y pregúntame antes de usarla: se configura escribiendo esa ruta en `~/personalProjects/claude-statusline/.estado/copia-externa` y ejecutando `./respaldar.sh`. Si no la hay, déjala sin configurar y dímelo en el informe.
+<!--publico-->
+- **Subir desde este equipo.** Después de instalar, mira si este equipo puede escribir en mi repositorio, sin subir nada: `git -C ~/personalProjects/claude-statusline push --dry-run {{SSH}} HEAD:refs/heads/{{RAMA}}`. Si termina sin error, enlaza la carpeta por SSH (`git -C ~/personalProjects/claude-statusline remote set-url origin {{SSH}}`) y ejecuta `./respaldar.sh`: desde entonces este equipo también sube sus versiones. Si falla (no hay clave, o responde «denied to <cuenta>» porque git usa aquí la clave de otra cuenta), deja la carpeta como está: seguirá recibiendo versiones, pero no subirá las suyas. No crees ni configures claves o credenciales por tu cuenta; cuéntame qué respondió.
+<!--/publico-->
 - **Aspecto.** En el otro equipo uso una terminal de 156 columnas con la fuente JetBrainsMono Nerd Font. El script se adapta solo al ancho: Clawd aparece desde 90 columnas y la tabla desde unas 98. Si mi terminal aquí es más estrecha, o si los bloques de Clawd pudieran verse con huecos entre líneas, dime qué habría que ajustar (ancho de la ventana, fuente, interlineado). No cambies la configuración de mi terminal sin preguntar.
 - **Límites.** Los de 5 horas y semanal muestran «—» hasta la primera respuesta de la sesión, y siempre si mi cuenta no los envía. No es un fallo.
 
@@ -115,4 +117,4 @@ Si en esta sesión tienes memoria persistente, guarda dos notas para las próxim
 
 ## Informe final
 
-Cuéntame qué instalaste y dónde; qué había antes y dónde quedó guardado; el resultado de cada punto de la verificación, con las cifras de las pruebas; la salida de los tres ejemplos; el emulador y el ancho de mi terminal, y si se verá igual que en el otro equipo; qué quedó decidido sobre la copia externa; y lo que no hayas podido comprobar.
+Cuéntame qué instalaste y dónde; qué había antes y dónde quedó guardado; el resultado de cada punto de la verificación, con las cifras de las pruebas; la salida de los tres ejemplos; el emulador y el ancho de mi terminal, y si se verá igual que en el otro equipo; qué quedó decidido sobre la copia externa;<!--publico--> si este equipo puede subir sus versiones a mi repositorio;<!--/publico--> y lo que no hayas podido comprobar.

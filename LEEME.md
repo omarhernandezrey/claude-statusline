@@ -154,6 +154,11 @@ cada versión que se registra aquí se publica sola. Por eso:
   GitHub no se sube nada y se avisa.
 - Si otro equipo subió una versión, este lo dice y `./actualizar.sh` la trae y la instala.
 - Nada se descarga ni se instala solo: traer versiones es siempre una orden tuya.
+- Si git usa en el equipo la clave SSH de otra cuenta (por ejemplo, una regla global
+  `core.sshCommand` para el trabajo), la subida se rechaza y el aviso dice con qué cuenta
+  entró. Se corrige solo para esta carpeta, sin tocar la regla global:
+  `git config --local core.sshCommand 'ssh -i ~/.ssh/<clave de la cuenta dueña> -o IdentitiesOnly=yes'`.
+  Para probar si un equipo puede subir, sin subir nada: `git push --dry-run origin HEAD`.
 - Para dejar de publicar, haz privado el repositorio en GitHub: todo sigue funcionando. Para
   dejar de subir: `git remote remove origin`, o define `STATUSLINE_SIN_REMOTO`.
 

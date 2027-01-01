@@ -175,13 +175,15 @@ remoto_publico() {
 # Sube la rama actual al remoto. Devuelve 0 si quedó al día; 2 si el remoto tiene versiones que
 # aquí faltan (nunca se pisan); 3 si es un repositorio público de GitHub que no es el acordado
 # (no se sube nada); 4 si es el acordado pero entre las versiones por subir hay alguna con un
-# correo que no es el de la firma (no se sube nada; esos correos quedan en CORREOS_AJENOS); y 1
-# si no se pudo: sin red, sin permiso o no existe.
+# correo que no es el de la firma (no se sube nada; esos correos quedan en CORREOS_AJENOS); 5 si
+# el servidor reconoce a este equipo como una cuenta que no puede escribir ahí (git usa la clave
+# de otra cuenta; su nombre queda en CUENTA_AJENA); y 1 si no se pudo por otra causa: sin red,
+# sin permiso o no existe.
 subir() {
     local rama salida url correo
     rama=$(rama_kit) || return 1
     url=$(remoto)
-    CORREOS_AJENOS=
+    CORREOS_AJENOS= CUENTA_AJENA=
     if publico_acordado "$url"; then
         correo=$(publicacion correo)
         [ -z "$correo" ] || CORREOS_AJENOS=$(git_kit log --format='%ae%n%ce' HEAD --not --remotes=origin 2> /dev/null \
@@ -191,6 +193,11 @@ subir() {
         return 3
     fi
     if salida=$(git_callado push -q origin "HEAD:refs/heads/$rama" 2>&1); then return 0; fi
-    case $salida in *rejected* | *"fetch first"* | *non-fast-forward*) return 2 ;; esac
+    case $salida in
+        *rejected* | *"fetch first"* | *non-fast-forward*) return 2 ;;
+        *"denied to "*)
+            CUENTA_AJENA=$(printf '%s\n' "$salida" | sed -n 's/.*denied to \([^[:space:]]*\)\.$/\1/p' | head -n 1)
+            return 5 ;;
+    esac
     return 1
 }

@@ -128,6 +128,7 @@ elif con_historial; then
             si2) copias+=("la copia remota tiene versiones que este equipo no tiene: $KIT/actualizar.sh las trae") ;;
             si3) copias+=("el repositorio remoto ($donde) es público y no es el acordado en ajustes/publicacion.conf: no subo nada ahí") ;;
             si4) copias+=("no subo nada al repositorio ($donde): hay versiones firmadas con otro correo ($CORREOS_AJENOS) y ahí solo sale el de ajustes/publicacion.conf") ;;
+            si5) copias+=("no pude subir a la copia remota ($donde): este equipo entra ahí como «$CUENTA_AJENA», que no puede escribir en ese repositorio; git está usando la clave de otra cuenta (ver «La copia remota» en LEEME.md)") ;;
             *) copias+=("no pude actualizar la copia remota ($donde): sin conexión, sin permiso o el repositorio no existe") ;;
         esac
     fi
