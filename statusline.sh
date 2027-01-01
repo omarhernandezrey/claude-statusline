@@ -220,27 +220,53 @@ def limit_data(data, key):
     return pct, reset
 
 
-# Clawd: cada pose son 3 filas de 9 celdas
-BODY, FEET, STEP = "▝▜█████▛▘", "  ▘▘ ▝▝  ", "  ▝▝ ▘▘  "
+# Clawd en miniatura: cada pose son 2 filas de 5 celdas; la tercera fila
+# queda libre arriba (efectos) o abajo (cuando salta).
 POSES = {
-    "front": (" ▐▛███▜▌ ", BODY, FEET),
-    "blink": (" ▐█████▌ ", BODY, FEET),
-    "left": (" ▐▟███▟▌ ", BODY, FEET),
-    "right": (" ▐▙███▙▌ ", BODY, FEET),
-    "step": (" ▐▛███▜▌ ", BODY, STEP),
-    "wave": ("▗▟▛███▜▙▖", " ▜█████▛ ", FEET),
+    "front": (" ▛█▜ ", "▀▛▀▜▀"),
+    "blink": (" ███ ", "▀▛▀▜▀"),
+    "left": (" ▜█▜ ", "▀▛▀▜▀"),
+    "right": (" ▛█▛ ", "▀▛▀▜▀"),
+    "step": (" ▛█▜ ", "▀▜▀▛▀"),
+    "stepl": (" ▜█▜ ", "▀▜▀▛▀"),
+    "stepr": (" ▛█▛ ", "▀▜▀▛▀"),
+    "wavel": ("▄▛█▜ ", " ▛▀▜▀"),
+    "waver": (" ▛█▜▄", "▀▛▀▜ "),
+    "up": ("▄▛█▜▄", " ▛▀▜ "),
+    "snip": ("▀▛█▜▀", " ▛▀▜ "),
+    "crouch": (" ▄▄▄ ", "▀███▀"),
+    "sleep": (" ▄▄▄ ", "▄███▄"),
 }
-# (pose, desplazamiento): un cuadro por segundo
-CALM = (("front", 0), ("blink", 0), ("front", 0), ("right", 0), ("step", 1), ("front", 2), ("step", 2),
-        ("blink", 2), ("wave", 2), ("front", 2), ("wave", 2), ("left", 2), ("step", 1), ("front", 0))
-ALERT = (("wave", 0), ("step", 1), ("wave", 2), ("step", 1))
+ROOM = 3  # celdas que puede caminar
+# Escenas de (pose, posición, efecto de 5 celdas); un cuadro por segundo.
+# El efecto "^" significa que está en el aire.
+CALM = (
+    ("front", 0, ""), ("blink", 0, ""), ("left", 0, ""), ("right", 0, ""),                      # mira
+    ("stepr", 1, ""), ("right", 2, ""), ("stepr", 3, ""), ("front", 3, ""),                     # camina
+    ("waver", 3, ""), ("front", 3, ""), ("waver", 3, ""), ("blink", 3, ""),                     # saluda
+    ("wavel", 3, "♪"), ("waver", 3, "    ♪"), ("wavel", 3, "♪"), ("waver", 3, "    ♪"),         # baila
+    ("crouch", 3, ""), ("up", 3, "^"), ("crouch", 3, ""), ("up", 2, "^"), ("front", 2, ""),     # salta
+    ("snip", 2, ""), ("up", 2, ""), ("snip", 2, ""), ("up", 2, ""),                             # pinzas
+    ("stepl", 1, ""), ("left", 0, ""), ("blink", 0, ""),                                        # vuelve
+    ("front", 0, "   ·"), ("front", 0, "   •"), ("front", 0, "   ○"), ("up", 0, "  ✦"),         # burbuja
+    ("blink", 0, ""), ("sleep", 0, "   z"), ("sleep", 0, "   zZ"), ("sleep", 0, "   z"),
+    ("sleep", 0, "   zZ"), ("up", 0, "  !"), ("front", 0, ""),                                  # duerme
+)
+ALERT = (("up", 0, "  !"), ("snip", 0, "  !"), ("step", 1, ""), ("up", 2, "^"), ("snip", 2, "  !"), ("step", 1, ""))
 
 
-def crab_rows(alert):
+def pad(row, shift):
+    return (" " * shift + row).ljust(5 + ROOM)
+
+
+def crab_rows(alert, tick):
     frames = ALERT if alert else CALM
-    pose, shift = frames[int(time.time()) % len(frames)]
+    pose, shift, effect = frames[tick % len(frames)]
+    top, bottom = POSES[pose]
+    body = [(CRAB, top), (CRAB, bottom)]
+    rows = body + [(CRAB, "")] if effect == "^" else [(RED if alert else SOFT, effect), *body]
     # El color va antes de los espacios para que no se recorten al inicio de la línea
-    return [f"{CRAB}{" " * shift}{row}{" " * (2 - shift)}{RESET}  " for row in POSES[pose]]
+    return [f"{color}{pad(row, shift)}{RESET}  " for color, row in rows]
 
 
 def main():
@@ -258,9 +284,9 @@ def main():
     p5, r5 = limit_data(data, "five_hour")
     p7, r7 = limit_data(data, "seven_day")
     crab = ["", "", ""]
-    if limit - 13 >= CRAB_MIN:
-        limit -= 13
-        crab = crab_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 80)
+    if limit - ROOM - 7 >= CRAB_MIN:
+        limit -= ROOM + 7
+        crab = crab_rows(max(ctx or 0, p5 or 0, p7 or 0) >= 80, int(time.time()))
     # Línea 1
     model = text(get(data, "model", "display_name")) or NA
     level = text(get(data, "effort", "level"))
